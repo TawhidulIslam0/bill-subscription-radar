@@ -1,0 +1,82 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BillingCycle {
+  weekly
+  monthly
+  quarterly
+  annual
+}
+
+enum SubscriptionStatus {
+  active
+  paused
+  canceled
+}
+
+enum ReminderChannel {
+  email
+  in_app
+}
+
+model User {
+  id              String         @id @default(uuid())
+  email           String         @unique
+  passwordHash    String
+  defaultCurrency String         @default("USD")
+  leadDaysDefault Int            @default(3)
+  createdAt       DateTime       @default(now())
+  subscriptions   Subscription[]
+}
+
+model Subscription {
+  id               String             @id @default(uuid())
+  userId           String
+  name             String
+  category         String             @default("other")
+  amountCents      Int
+  currency         String             @default("USD")
+  billingCycle     BillingCycle
+  isTrial          Boolean            @default(false)
+  trialEndsAt      DateTime?
+  nextRenewalDate  DateTime           @db.Date
+  remindDaysBefore Int
+  status           SubscriptionStatus @default(active)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentLogs      PaymentLog[]
+  reminderLogs     ReminderLog[]
+
+  @@index([userId, status, nextRenewalDate])
+}
+
+model PaymentLog {
+  id              String       @id @default(uuid())
+  subscriptionId  String
+  paidAmountCents Int
+  paidOn          DateTime     @db.Date
+  note            String?
+  createdAt       DateTime     @default(now())
+  subscription    Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, paidOn])
+}
+
+model ReminderLog {
+  id                 String          @id @default(uuid())
+  subscriptionId     String
+  targetRenewalDate  DateTime        @db.Date
+  channel             ReminderChannel
+  sentAt              DateTime        @default(now())
+  subscription        Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, targetRenewalDate, channel])
+  @@index([sentAt])
+}
