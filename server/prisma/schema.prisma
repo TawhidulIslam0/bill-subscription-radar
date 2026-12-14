@@ -25,14 +25,53 @@ enum ReminderChannel {
   in_app
 }
 
+enum AuthTokenType {
+  password_reset
+  email_verification
+}
+
+enum EmailOutboxStatus {
+  pending
+  processing
+  sent
+  failed
+}
+
+enum PaymentStatus {
+  paid
+  failed
+}
+
+enum NotificationType {
+  renewal
+  trial
+  overdue
+  price_increase
+  system
+}
+
 model User {
-  id              String         @id @default(uuid())
-  email           String         @unique
-  passwordHash    String
-  defaultCurrency String         @default("USD")
-  leadDaysDefault Int            @default(3)
-  createdAt       DateTime       @default(now())
-  subscriptions   Subscription[]
+  id                   String                 @id @default(uuid())
+  email                String                 @unique
+  passwordHash         String
+  defaultCurrency      String                 @default("USD")
+  leadDaysDefault      Int                    @default(3)
+  emailVerifiedAt      DateTime?
+  sessionVersion       Int                    @default(0)
+  timeZone             String                 @default("UTC")
+  theme                String                 @default("light")
+  emailNotifications   Boolean                @default(true)
+  renewalNotifications Boolean                @default(true)
+  trialNotifications   Boolean                @default(true)
+  overdueNotifications Boolean                @default(true)
+  inAppNotifications   Boolean                @default(true)
+  createdAt            DateTime               @default(now())
+  subscriptions        Subscription[]
+  authTokens           AuthToken[]
+  notifications        Notification[]
+  emailOutbox          EmailOutbox[]
+  categories           Category[]
+  templates            SubscriptionTemplate[]
 }
 
 model Subscription {
@@ -45,6 +84,8 @@ model Subscription {
   billingCycle     BillingCycle
   isTrial          Boolean            @default(false)
   trialEndsAt      DateTime?
+  notes            String?            @db.Text
+  cancellationUrl  String?
   nextRenewalDate  DateTime           @db.Date
   remindDaysBefore Int
   status           SubscriptionStatus @default(active)
@@ -53,30 +94,137 @@ model Subscription {
   user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   paymentLogs      PaymentLog[]
   reminderLogs     ReminderLog[]
+  priceHistory     PriceHistory[]
+  notifications    Notification[]
 
   @@index([userId, status, nextRenewalDate])
 }
 
 model PaymentLog {
-  id              String       @id @default(uuid())
+  id              String        @id @default(uuid())
   subscriptionId  String
   paidAmountCents Int
-  paidOn          DateTime     @db.Date
+  paidOn          DateTime      @db.Date
+  renewalDate     DateTime?     @db.Date
+  status          PaymentStatus @default(paid)
   note            String?
-  createdAt       DateTime     @default(now())
-  subscription    Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now())
+  subscription    Subscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  receipt         Receipt?
 
+  @@unique([subscriptionId, renewalDate])
   @@index([subscriptionId, paidOn])
 }
 
 model ReminderLog {
-  id                 String          @id @default(uuid())
-  subscriptionId     String
-  targetRenewalDate  DateTime        @db.Date
-  channel             ReminderChannel
-  sentAt              DateTime        @default(now())
-  subscription        Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  id                String          @id @default(uuid())
+  subscriptionId    String
+  targetRenewalDate DateTime        @db.Date
+  channel           ReminderChannel
+  sentAt            DateTime        @default(now())
+  subscription      Subscription    @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   @@unique([subscriptionId, targetRenewalDate, channel])
   @@index([sentAt])
+}
+
+model AuthToken {
+  id         String        @id @default(uuid())
+  userId     String
+  tokenHash  String        @unique
+  type       AuthTokenType
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime      @default(now())
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, expiresAt])
+}
+
+model Notification {
+  id             String           @id @default(uuid())
+  userId         String
+  subscriptionId String?
+  type           NotificationType
+  title          String
+  message        String           @db.Text
+  dedupeKey      String?
+  readAt         DateTime?
+  createdAt      DateTime         @default(now())
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription   Subscription?    @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt, createdAt])
+}
+
+model EmailOutbox {
+  id             String            @id @default(uuid())
+  userId         String
+  recipient      String
+  subject        String
+  text           String            @db.Text
+  dedupeKey      String?
+  status         EmailOutboxStatus @default(pending)
+  attempts       Int               @default(0)
+  nextAttemptAt  DateTime          @default(now())
+  leaseExpiresAt DateTime?
+  lastError      String?           @db.Text
+  createdAt      DateTime          @default(now())
+  sentAt         DateTime?
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([status, nextAttemptAt])
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model SubscriptionTemplate {
+  id               String       @id @default(uuid())
+  userId           String
+  name             String
+  category         String       @default("other")
+  amountCents      Int
+  currency         String       @default("USD")
+  billingCycle     BillingCycle
+  isTrial          Boolean      @default(false)
+  remindDaysBefore Int          @default(3)
+  createdAt        DateTime     @default(now())
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model PriceHistory {
+  id             String       @id @default(uuid())
+  subscriptionId String
+  amountCents    Int
+  currency       String
+  billingCycle   BillingCycle
+  source         String       @default("user")
+  recordedAt     DateTime     @default(now())
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, recordedAt])
+}
+
+model Receipt {
+  id           String     @id @default(uuid())
+  paymentLogId String     @unique
+  fileName     String
+  mimeType     String
+  data         Bytes
+  uploadedAt   DateTime   @default(now())
+  payment      PaymentLog @relation(fields: [paymentLogId], references: [id], onDelete: Cascade)
 }
