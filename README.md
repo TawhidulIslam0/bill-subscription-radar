@@ -6,11 +6,12 @@ A privacy-first, manual-entry bill and subscription tracker. No bank linking, Pl
 - React + TypeScript + Vite dashboard with responsive layout
 - Express + TypeScript REST API
 - PostgreSQL + Prisma schema and migration-ready workflow
-- Email/password authentication with bcrypt and signed, HTTP-only JWT cookies
+- Email/password authentication with bcrypt, password recovery, email verification, and revocable HTTP-only JWT sessions
 - User-scoped subscription CRUD, pause/cancel, renew/payment history
-- Trial countdowns, quick-add templates, monthly/annual spend normalization
-- CSV import preview/import
-- Daily reminder endpoint with duplicate-safe reminder logs and optional SMTP email
+- Timezone-aware trial/reminder processing, user notification preferences, and in-app notification history
+- Custom categories/templates, subscription notes/cancellation links, price history and payment status
+- CSV import preview/column mapping/export, bulk actions, payment receipts, and full account export
+- Retryable email outbox, processed by the protected daily reminder endpoint
 - Docker Compose for PostgreSQL and the app services
 - Basic API health endpoint and deployment/security notes
 
@@ -73,9 +74,9 @@ curl -X POST https://YOUR_API_HOST/api/internal/run-reminders \
   -H "x-cron-secret: YOUR_CRON_SECRET"
 ```
 
-Set `CRON_SECRET`. If SMTP is configured, reminders are emailed. If SMTP is not configured, reminders are still recorded as in-app reminders in `reminder_logs`. The endpoint only sends reminders whose calculated reminder date is today, and the database unique constraint prevents duplicate sends for the same subscription, renewal date, and channel.
+Set `CRON_SECRET`. Reminder dates are calculated in each user's configured IANA timezone. In-app notifications are recorded according to the user's preferences; eligible emails are queued and retried with exponential backoff. Actual email delivery requires SMTP configuration. Notification/outbox dedupe keys prevent duplicate queued reminders.
 
-For reliable production delivery, use a dedicated job queue and retry policy; the included daily endpoint is intentionally a compact MVP worker.
+No scheduler is provisioned automatically. Configure and monitor a daily job in the deployment environment. The included outbox worker is a compact single-process implementation; use a managed queue and distributed rate limiting for a multi-instance production deployment.
 
 ## CSV format
 
@@ -94,9 +95,10 @@ Gym,45,USD,monthly,2027-01-10,fitness
 - Set strong unique `JWT_SECRET` and `CRON_SECRET`.
 - Configure SMTP credentials using a provider-specific app password/API relay.
 - Restrict CORS to your deployed client origin using `CLIENT_ORIGIN`.
-- Add rate limiting/WAF, database backups, monitoring, and email delivery observability before public launch.
+- Add distributed API rate limiting/WAF, database backups, monitoring, and email delivery observability before public launch. Authentication endpoints have process-local throttles, which are not shared across instances.
 - Review privacy policy, terms, retention/deletion, and applicable tax/privacy obligations.
 - Add automated integration tests and a managed background queue before treating this as a high-availability service.
+- Review the draft [Privacy Policy](./PRIVACY_POLICY.md) and [Terms of Service](./TERMS_OF_SERVICE.md); replace their operator/provider placeholders and obtain legal review before public launch.
 
 ## Notes
 - No financial account credentials or bank data are collected.
