@@ -25,6 +25,17 @@ services:
     ports:
       - "4000:4000"
 
+  reminder-scheduler:
+    image: curlimages/curl:8.17.1
+    env_file: ./server/.env
+    depends_on:
+      - server
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -c
+      - 'while true; do curl --fail --silent --show-error -X POST "http://server:4000/api/internal/run-reminders" -H "x-cron-secret: $$CRON_SECRET" || true; sleep 86400; done'
+
   client:
     build: ./client
     depends_on:
