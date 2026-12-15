@@ -3,7 +3,17 @@ export type Status = "active" | "paused" | "canceled";
 export interface Payment {
   id: string; paidAmountCents: number; paidOn: string; note?: string | null;
   renewalDate?: string | null; status?: "paid" | "failed";
-  receipt?: { id: string; fileName: string; mimeType: string; uploadedAt: string } | null;
+  receipt?: {
+    id: string; fileName: string; mimeType: string; uploadedAt: string;
+    extractedJson?: {
+      merchant: string | null;
+      amountCents: number | null;
+      currency: string | null;
+      paidOn: string | null;
+      confidence: number;
+    } | null;
+    extractedAt?: string | null;
+  } | null;
   subscription?: { id: string; name: string; currency: string };
 }
 export interface Subscription {
