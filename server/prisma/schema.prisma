@@ -225,6 +225,9 @@ model Receipt {
   fileName     String
   mimeType     String
   data         Bytes
+  extractedText String?   @db.Text
+  extractedJson Json?
+  extractedAt   DateTime?
   uploadedAt   DateTime   @default(now())
   payment      PaymentLog @relation(fields: [paymentLogId], references: [id], onDelete: Cascade)
 }
