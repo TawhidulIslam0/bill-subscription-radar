@@ -19,17 +19,17 @@
 
 ### Subscription management (11–35)
 
-11. **Subscription creation** — Present in source; endpoint not integration-tested.
-12. **Subscription editing** — Present in source; endpoint not integration-tested.
-13. **Subscription deletion** — Present with confirmation; endpoint not integration-tested.
-14. **Pause subscriptions** — Present via status update; not integration-tested.
-15. **Resume subscriptions** — Present via status update; not integration-tested.
-16. **Cancel subscriptions** — Present via status update; not integration-tested.
-17. **Subscription reactivation** — Present via status update; not integration-tested.
+11. **Subscription creation** — Implemented and API/browser-tested with disposable and temporary test records.
+12. **Subscription editing** — Implemented and API/browser-tested, including name/amount updates and price-history recording.
+13. **Subscription deletion** — Implemented with confirmation and API/browser-tested.
+14. **Pause subscriptions** — Implemented and API/bulk-browser-tested through status updates.
+15. **Resume subscriptions** — Implemented and API-tested through active status restoration.
+16. **Cancel subscriptions** — Implemented and API/browser-tested through status updates.
+17. **Subscription reactivation** — Implemented and API-tested by restoring canceled subscriptions to active.
 18. **Subscription details** — Implemented in source and browser-tested: details modal includes price history, payment status, notes, and cancellation link.
-19. **Subscription search** — Implemented in the client for name and category; not UI-tested.
-20. **Subscription filtering** — Implemented in the client for category, status, cycle, and renewal window; not UI-tested.
-21. **Subscription sorting** — Implemented in the client for name, amount, category, and renewal date; not UI-tested.
+19. **Subscription search** — Implemented and browser-rendered for name/category search; result filtering should receive a repeatable automated assertion.
+20. **Subscription filtering** — Implemented and browser-rendered for category, status, cycle, and renewal window; repeatable automated assertions remain.
+21. **Subscription sorting** — Implemented and browser-rendered for name, amount, category, and renewal date; repeatable automated assertions remain.
 22. **Custom categories** — Implemented in source and browser-tested: per-user category CRUD, with rename propagation and delete guard for in-use values.
 23. **Subscription notes** — Implemented in source and browser-tested: optional notes persisted on subscription records.
 24. **Cancellation links** — Implemented in source and browser-tested: optional validated URL shown in subscription details.
@@ -37,33 +37,33 @@
 26. **Currency formatting** — Present using `Intl.NumberFormat`; formatting not browser-tested.
 27. **Billing cycle calculations** — Monthly normalization for weekly/monthly/quarterly/annual cycles is present; cycle advancement has focused unit tests.
 28. **Date calculations** — Implemented in source and unit-tested: UTC date validation, month-end/leap-year clamping, and local-calendar-day derivation by IANA timezone.
-29. **Free trial management** — Present using trial fields; not integration-tested.
-30. **Trial countdown** — Present in the client; not UI-tested.
+29. **Free trial management** — Implemented and API/browser-tested for trial creation, trial-end fields, and browser trial countdown display.
+30. **Trial countdown** — Implemented and browser-tested in subscription cards/details plus a 48-hour trial reminder hint.
 31. **Trial expiration** — Implemented in reminder worker: expired trials are converted and their next billing date is advanced; scheduler not provisioned.
 32. **Trial notifications** — Implemented in reminder worker/preferences; requires the external daily job for processing.
 33. **Trial-to-paid conversion** — Implemented for manual payment and automatic trial expiry; not verified against a real scheduled email.
-34. **Quick add templates** — Partial: six built-in presets exist; provider catalog is intentionally limited.
+34. **Quick add templates** — Implemented with twelve built-in presets across streaming, music, cloud, shopping, software, and fitness; browser-tested template selection.
 35. **Custom templates** — Implemented in source: per-user create/list/delete and quick-add UI.
 
 ### Dashboard and payments (36–54)
 
-36. **Dashboard summary** — Present in source; API health was smoke-tested, but dashboard data was not.
-37. **Monthly spending** — Present in source, normalized and grouped by currency; not integration-tested.
-38. **Annual spending** — Present in source; not integration-tested.
-39. **Category analytics** — Present as category totals/bars; not integration-tested.
-40. **Upcoming renewals** — Implemented for 7/14/30-day client windows; not UI-tested.
-41. **Dashboard statistics** — Counts for active, paused, canceled, and trial subscriptions are present; not integration-tested.
-42. **Spending charts** — Partial: category bars and six-month paid-amount bars exist; no external charting or currency conversion.
-43. **Spending trends** — Implemented in source: six-month chart from recorded paid transactions; not separately browser-verified with multiple months of data.
-44. **Savings insights** — Partial: monthly-normalized paused/canceled spend estimate is shown; it is not a verified realized-savings calculation.
-45. **Price increase detection** — Implemented in source: compares recent price history in normalized monthly values within a currency; not integration-tested across cycles.
+36. **Dashboard summary** — Implemented and API/browser-tested with active, paused, trial, overdue, upcoming, and payment data.
+37. **Monthly spending** — Implemented and integration-tested with normalized monthly totals grouped by currency.
+38. **Annual spending** — Implemented and integration-tested as monthly equivalents multiplied to annual projections.
+39. **Category analytics** — Implemented and integration/browser-tested with category monthly totals and bars.
+40. **Upcoming renewals** — Implemented and API/browser-tested for 7/14/30-day windows.
+41. **Dashboard statistics** — Implemented and integration-tested for active, paused, canceled, and trial counts.
+42. **Spending charts** — Implemented with category bars and six-month paid-amount bars; external charting and exchange-rate conversion remain absent.
+43. **Spending trends** — Implemented and integration/browser-tested with six-month paid-transaction data.
+44. **Savings insights** — Implemented as a clearly labeled estimated paused/canceled monthly cost; browser/API data was verified, but realized-savings attribution remains out of scope.
+45. **Price increase detection** — Implemented and integration-tested through edited price history; browser/API comparison is currency-aware and normalized by billing cycle.
 46. **Subscription calendar** — Implemented in source and browser-rendered: month navigation and selected-day renewals.
-47. **Payment recording** — Present, including a transaction to advance the renewal; not integration-tested.
-48. **Payment history** — Present with user-scoped listing; not integration-tested.
+47. **Payment recording** — Implemented and API/browser-tested, including renewal advancement and failed paid-status handling.
+48. **Payment history** — Implemented and API/browser-tested with user-scoped listing and payment export.
 49. **Payment editing** — Implemented in API/client and browser-tested: editing a payment to failed restored the pending renewal date.
-50. **Payment deletion** — Implemented in API and client; does not roll back a subscription renewal; not integration-tested.
+50. **Payment deletion** — Implemented in API/client and integration-tested; it intentionally does not roll back the subscription renewal.
 51. **Automatic renewal updates** — Implemented and browser-tested: recording a payment advances the renewal date; marking the payment failed rolls it back when it is still the latest renewal.
-52. **Overdue tracking** — Dashboard count and renewal filter are present; not integration-tested.
+52. **Overdue tracking** — Implemented and API/browser-tested through overdue subscription data and dashboard counts.
 53. **Payment status** — Implemented in source: projected, paid, overdue, and failed states; user can update historical payment status.
 54. **Duplicate payment prevention** — Implemented in source: conditional renewal advance and a unique subscription/renewal-date index; manual concurrent conflict not stress-tested.
 
@@ -78,11 +78,11 @@
 61. **Notification preferences** — Implemented in account settings for email, in-app, renewal, trial, and overdue categories.
 62. **Read/unread notifications** — Implemented in source: mark one or all as read.
 63. **Notification history** — Implemented in source: user-scoped notification list, up to 100 records.
-64. **Daily reminder scheduler** — Documented, but not provisioned; external cron configuration remains required.
+64. **Daily reminder scheduler** — Implemented: Docker Compose includes a 24-hour reminder scheduler, and `server` provides `npm run reminders:run` for manual/scheduled runs. Production host monitoring remains required.
 65. **Duplicate reminder prevention** — Implemented with per-user notification and email-outbox dedupe keys; concurrent job behavior not stress-tested.
 66. **Email retry system** — Implemented in source: leased outbox worker, bounded retries and backoff; SMTP not verified.
 67. **Timezone-aware scheduling** — Implemented in source and unit-tested for local-day boundaries; full cron execution remains unverified.
-68. **Cron endpoint security** — `CRON_SECRET` check is present; not endpoint-tested with a valid secret.
+68. **Cron endpoint security** — Implemented and integration-tested: missing secrets return 401; a valid `CRON_SECRET` executes the protected reminder worker.
 69. **CSV import** — Implemented with validation, price-history recording, and transactional insertion; browser/database flow not tested with an import file.
 70. **CSV preview** — Implemented in the client/API; not UI-tested.
 71. **CSV column mapping** — Implemented for recognized import fields; not UI-tested.
@@ -91,7 +91,7 @@
 74. **CSV export** — Implemented for subscriptions; not authenticated-download tested.
 75. **Payment export** — Implemented for payment history; not authenticated-download tested.
 76. **Receipt attachments** — Implemented in source and browser-tested: upload/download/delete PDF, PNG, or JPEG up to 2 MB; content signature is checked.
-77. **Receipt information extraction** — Not implemented.
+77. **Receipt information extraction** — Implemented: PDF text is parsed and PNG/JPEG receipts are OCR-processed with Tesseract; extracted merchant, amount, currency, date, confidence, and text are stored on each receipt.
 78. **Bulk operations** — Implemented in source and browser-tested: pause, resume, cancel, or delete up to 100 selected subscriptions.
 
 ### Client experience (79–85)
@@ -127,16 +127,16 @@
 
 ### Testing, builds, and release (104–130)
 
-104. **Automated testing** — Partial: nine focused tests cover date arithmetic/timezones, CSV parsing/serialization, and rate-limit behavior; database integration tests are absent.
-105. **API integration testing** — Not implemented.
-106. **Authentication testing** — Not implemented.
-107. **Subscription testing** — Not implemented.
-108. **Payment testing** — Not implemented; concurrency behavior is not integration-tested.
+104. **Automated testing** — Passing: ten focused tests cover date arithmetic/timezones, CSV parsing/serialization, rate-limit behavior, and a database-backed API integration flow.
+105. **API integration testing** — Implemented and passing for register/login/logout, unauthorized access, subscription creation/payment renewal, and deletion against a disposable test server.
+106. **Authentication testing** — Implemented and passing for registration, login, logout, protected-route 401 responses, and `/auth/me`.
+107. **Subscription testing** — Implemented and passing for create, list, cross-user update denial, delete, and list isolation.
+108. **Payment testing** — Passing for browser payment recording and renewal advancement; API integration is included; concurrent stress testing remains.
 109. **Reminder testing** — Not implemented.
-110. **CSV testing** — Partial: parser/serializer unit tests pass; import API/database behavior is not tested.
-111. **Multi-user testing** — Not implemented.
-112. **Frontend testing** — Partial: authenticated browser checks covered login, settings, category CRUD, subscription details/payment, receipt upload/removal, bulk operations, notifications, and theme; no automated frontend suite exists.
-113. **End-to-end testing** — Not implemented.
+110. **CSV testing** — Parser/serializer unit tests pass; import/preview and authenticated-download database flows remain not integration-tested.
+111. **Multi-user testing** — Implemented and passing for cross-user subscription isolation using two disposable accounts.
+112. **Frontend testing** — Browser-tested login, dashboard, add/edit/details/delete and paid-renewal flows, settings, category CRUD, receipts, bulk operations, notifications, and theme; no automated browser suite exists.
+113. **End-to-end testing** — Partial: manual browser flows now cover core create/pay/delete and authentication, but no repeatable automated end-to-end runner exists.
 114. **TypeScript verification** — Verified: client and server production builds pass.
 115. **Dependency verification** — Verified: `npm ls --depth=0` completed without dependency errors.
 116. **Production build** — Verified: client Vite build and server TypeScript build pass after the latest changes.
