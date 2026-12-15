@@ -101,6 +101,7 @@ Gym,45,USD,monthly,2027-01-10,fitness
 ## Security and production checklist
 - Use HTTPS in production; set `COOKIE_SECURE=true`.
 - Set strong unique `JWT_SECRET` and `CRON_SECRET`.
+- Back up PostgreSQL regularly and test restores before launch. Docker Compose users can create a database dump with `docker compose exec -T db pg_dump -U radar radar > radar-backup.sql`.
 - Configure SMTP credentials using a provider-specific app password/API relay.
 - Restrict CORS to your deployed client origin using `CLIENT_ORIGIN`.
 - Add distributed API rate limiting/WAF, database backups, monitoring, and email delivery observability before public launch. Authentication endpoints have process-local throttles, which are not shared across instances.
