@@ -111,3 +111,101 @@
 .theme-dark .calendar-cell.selected {
   border-color: #9acb69;
 }
+
+button:disabled,
+.primary:disabled,
+.secondary:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.error-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #f5f7fa;
+  padding: 24px;
+}
+
+.error-screen-card {
+  width: min(480px, 100%);
+  background: #fff;
+  border: 1px solid #e9edf2;
+  border-radius: 14px;
+  padding: 28px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(24, 35, 55, .12);
+}
+
+.error-screen-card h1 {
+  margin: 0 0 10px;
+  font: 800 24px Manrope, sans-serif;
+}
+
+.error-screen-card p {
+  margin: 0 0 20px;
+  color: #8792a2;
+}
+
+@media (max-width: 700px) {
+  .toolbar {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .search-box {
+    width: 100%;
+  }
+
+  .toolbar > .secondary,
+  .toolbar > .file-button,
+  .toolbar > .list-filter,
+  .toolbar > .selection-toggle {
+    width: 100%;
+  }
+
+  .toolbar > .list-filter {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    align-items: center;
+  }
+
+  .toolbar > .list-filter select {
+    width: 100%;
+  }
+
+  .subscription-card {
+    align-items: flex-start;
+  }
+
+  .subscription-price {
+    width: calc(100% - 68px);
+  }
+
+  .card-actions {
+    flex-wrap: wrap;
+  }
+
+  .history-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .history-row > div:nth-child(2) {
+    min-width: calc(100% - 45px);
+  }
+
+  .modal {
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-grid .wide {
+    grid-column: span 1;
+  }
+}
