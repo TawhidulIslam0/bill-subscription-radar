@@ -127,20 +127,20 @@
 
 ### Testing, builds, and release (104–130)
 
-104. **Automated testing** — Passing: ten focused tests cover date arithmetic/timezones, CSV parsing/serialization, rate-limit behavior, and a database-backed API integration flow.
-105. **API integration testing** — Implemented and passing for register/login/logout, unauthorized access, subscription creation/payment renewal, and deletion against a disposable test server.
+104. **Automated testing** — Passing: ten focused tests cover date arithmetic/timezones, CSV parsing/serialization, rate limiting, API integration, dashboard/payment data, CSV data, reminder execution, and multi-user isolation.
+105. **API integration testing** — Implemented and passing for authentication, authorization, subscriptions, payments, dashboard data, CSV preview/import/export, account export, reminder execution, and logout revocation.
 106. **Authentication testing** — Implemented and passing for registration, login, logout, protected-route 401 responses, and `/auth/me`.
-107. **Subscription testing** — Implemented and passing for create, list, cross-user update denial, delete, and list isolation.
-108. **Payment testing** — Passing for browser payment recording and renewal advancement; API integration is included; concurrent stress testing remains.
-109. **Reminder testing** — Not implemented.
-110. **CSV testing** — Parser/serializer unit tests pass; import/preview and authenticated-download database flows remain not integration-tested.
-111. **Multi-user testing** — Implemented and passing for cross-user subscription isolation using two disposable accounts.
-112. **Frontend testing** — Browser-tested login, dashboard, add/edit/details/delete and paid-renewal flows, settings, category CRUD, receipts, bulk operations, notifications, and theme; no automated browser suite exists.
-113. **End-to-end testing** — Partial: manual browser flows now cover core create/pay/delete and authentication, but no repeatable automated end-to-end runner exists.
+107. **Subscription testing** — Implemented and passing for create/edit/status transitions/bulk pause/trial creation/list/delete and cross-user isolation.
+108. **Payment testing** — Implemented and passing in API/browser flows for recording, history, editing, paid/failed transitions, export, deletion, and renewal rollback; concurrent stress testing remains.
+109. **Reminder testing** — Implemented and passing with an expired-trial fixture, protected cron execution, trial conversion, notification creation, and deduplicated processing.
+110. **CSV testing** — Passing unit parsing/serialization plus API integration preview, import, subscription export, and payment export flows.
+111. **Multi-user testing** — Implemented and passing with two disposable accounts for subscription, payment, and list isolation.
+112. **Frontend testing** — Browser-tested login, dashboard, responsive mobile layout, add/edit/details/delete, paid renewal, settings, categories, receipts, bulk operations, notifications, theme, and empty states; no repeatable Playwright suite is committed.
+113. **End-to-end testing** — Partial: manual browser and database-backed API flows cover the core application, but one repeatable automated Playwright journey is not yet committed.
 114. **TypeScript verification** — Verified: client and server production builds pass.
 115. **Dependency verification** — Verified: `npm ls --depth=0` completed without dependency errors.
 116. **Production build** — Verified: client Vite build and server TypeScript build pass after the latest changes.
-117. **Docker configuration** — Compose and Dockerfiles exist; Docker build/run was not tested.
+117. **Docker configuration** — Docker Compose configuration validates, and server/client Docker images both build successfully. Full Compose runtime migration/startup is not yet run.
 118. **Production database** — Not configured; the checked database is local PostgreSQL.
 119. **Frontend deployment** — Not prepared or deployed.
 120. **Backend deployment** — Not prepared or deployed.
@@ -152,8 +152,8 @@
 126. **Privacy policy** — Draft added; provider/operator placeholders and legal review remain.
 127. **Terms of service** — Draft added; operator placeholders and legal review remain.
 128. **Data export and privacy** — Implemented in source: subscription/payment CSV plus JSON account export including preferences, subscriptions, payments, receipt bytes, categories, templates, and notifications; download endpoint returned 200 in the authenticated browser.
-129. **Documentation** — README setup/security notes and draft policy links exist; production operations documentation is incomplete.
-130. **Final application audit** — Partial: source inventory and this report are complete; the full required integration, isolation, reminder, and end-to-end audit is not.
+129. **Documentation** — README setup, Docker, CSV, reminder, security, backup, and production checklist documentation is current; provider-specific deployment and legal review remain external.
+130. **Final application audit** — Substantially complete for local source, integration, security isolation, reminder, CSV, export, responsive UI, and Docker build checks. Production hosting, SMTP, backups/restores, monitoring, legal review, and external E2E remain.
 
 ## Files created or modified in this pass
 
