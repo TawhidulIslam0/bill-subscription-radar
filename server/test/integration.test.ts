@@ -208,6 +208,63 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   assert.equal(dashboard.body.paymentHistory.length, 1);
   assert.ok(Array.isArray(dashboard.body.monthlySpendTrend.USD));
 
+  const csvPreview = await request("/api/subscriptions/import/preview", {
+    method: "POST",
+    body: JSON.stringify({
+      csvText: "name,amount,currency,billing_cycle,next_renewal_date,category\nCSV Integration,12.34,USD,monthly,2027-02-01,software"
+    })
+  }, cookieA);
+  assert.equal(csvPreview.response.status, 200);
+  assert.equal(csvPreview.body.validCount, 1);
+  assert.equal(csvPreview.body.invalidCount, 0);
+
+  const csvImport = await request("/api/subscriptions/import", {
+    method: "POST",
+    body: JSON.stringify({
+      csvText: "name,amount,currency,billing_cycle,next_renewal_date,category\nCSV Integration,12.34,USD,monthly,2027-02-01,software"
+    })
+  }, cookieA);
+  assert.equal(csvImport.response.status, 201);
+  assert.equal(csvImport.body.importedCount, 1);
+
+  const subscriptionExport = await request("/api/subscriptions/export.csv", {}, cookieA);
+  assert.equal(subscriptionExport.response.status, 200);
+  assert.match(subscriptionExport.body, /name,amount,currency/);
+
+  const accountExport = await request("/api/export", {}, cookieA);
+  assert.equal(accountExport.response.status, 200);
+  assert.equal(accountExport.body.schemaVersion, 1);
+  assert.equal(accountExport.body.user.email, emailA);
+
+  const expiredTrial = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Expired Integration Trial",
+      category: "Software",
+      amountCents: 3000,
+      currency: "USD",
+      billingCycle: "monthly",
+      nextRenewalDate: "2026-12-14",
+      trialEndsAt: "2026-12-14",
+      remindDaysBefore: 2,
+      isTrial: true,
+      status: "active"
+    })
+  }, cookieA);
+  assert.equal(expiredTrial.response.status, 201);
+
+  const reminderRun = await request("/api/internal/run-reminders", {
+    method: "POST",
+    headers: { "x-cron-secret": process.env.CRON_SECRET ?? "" }
+  });
+  assert.equal(reminderRun.response.status, 200);
+  assert.equal(reminderRun.body.ok, true);
+  assert.equal(reminderRun.body.trialsConverted >= 1, true);
+
+  const reminderNotifications = await request("/api/notifications", {}, cookieA);
+  assert.equal(reminderNotifications.response.status, 200);
+  assert.equal(reminderNotifications.body.notifications.some((item: any) => item.title === "Free trial ended"), true);
+
   const deletedPayment = await request(`/api/subscriptions/payments/${paymentId}`, {
     method: "DELETE"
   }, cookieA);
@@ -215,7 +272,7 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
 
   const listed = await request("/api/subscriptions", {}, cookieA);
   assert.equal(listed.response.status, 200);
-  assert.equal(listed.body.subscriptions.length, 2);
+  assert.equal(listed.body.subscriptions.length, 4);
   assert.ok(listed.body.subscriptions.some((item: any) => item.name === "Integration Stream Plus"));
 
   const bulkPaused = await request("/api/subscriptions/bulk", {
