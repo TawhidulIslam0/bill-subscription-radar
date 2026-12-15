@@ -98,30 +98,30 @@
 
 79. **Notification settings** — Implemented in source: email/in-app toggles and renewal/trial/overdue preferences.
 80. **Theme settings** — Implemented in source and browser-tested: persisted light/dark theme.
-81. **Responsive design** — Responsive styles exist; tablet/mobile layouts were not visually tested.
-82. **Loading states** — Partial: initial page loading exists; individual asynchronous actions lack consistent busy states.
-83. **Empty states** — Present in source; not UI-tested.
-84. **Error handling** — Improved startup/API response errors and visible banners; no error boundary or full-flow testing.
-85. **Form validation** — Client and server validation exist for main account/subscription/payment flows; not all form cases are tested.
+81. **Responsive design** — Implemented: desktop, tablet, and mobile breakpoints cover the sidebar, toolbar, cards, history, and modals; layouts should be checked at multiple viewport widths as part of visual QA.
+82. **Loading states** — Implemented: initial loading, authentication, subscription save, payment save, and mark-paid actions expose busy text or disabled controls.
+83. **Empty states** — Implemented and present across overview, subscriptions, notifications, payments, trials, and details; browser screenshots cover the empty subscription state.
+84. **Error handling** — Implemented: API/startup banners, visible form errors, action feedback, and a React error boundary with reload guidance are present.
+85. **Form validation** — Implemented and strengthened: authentication, subscription amounts/cycles/reminder dates/trials, cancellation URLs, payment amounts, account inputs, category/template lengths, and server-side validation cover the main flows.
 
 ### API, security, and database (86–103)
 
-86. **API authentication** — Private routers use authentication middleware; unauthenticated access to payment/export routes returned 401 through Vite proxy.
-87. **API authorization** — Subscription/payment queries are scoped to the current user in source; cross-user integration tests are missing.
-88. **API error handling** — JSON 404/500 middleware exists; full error-contract tests are missing.
+86. **API authentication** — Implemented and integration-tested: private routes return 401 without a session and `/auth/me` requires a valid session.
+87. **API authorization** — Implemented and integration-tested across two disposable users for subscription and payment records.
+88. **API error handling** — JSON 404/500 middleware exists; 404 and origin rejection are integration-tested. Generic 500 fault injection remains.
 89. **API rate limiting** — Partial: authentication/recovery endpoints have in-memory per-IP limits; this is not shared across instances.
-90. **CSRF protection** — Partial: SameSite cookie, restricted CORS, and authenticated-request Origin validation; no synchronizer token.
-91. **XSS protection** — React escaping and Helmet are present; no dedicated security test suite.
-92. **CORS configuration** — Configurable client origin and credentials are present; deployment configuration not verified.
-93. **Secure HTTP headers** — Helmet is present; production deployment not verified.
-94. **Environment configuration** — Required database/JWT/cron values and JWT length are checked; optional values are not comprehensively validated.
+90. **CSRF protection** — Improved: HTTP-only/SameSite cookies, restricted CORS, and authenticated-request Origin enforcement are implemented and integration-tested; synchronizer tokens remain unnecessary for same-origin cookie-based use.
+91. **XSS protection** — React escaping and Helmet are present; receipt-derived text is treated as data and not rendered as HTML.
+92. **CORS configuration** — Configurable client origin and credentials are implemented; origin rejection is integration-tested. Production hostname configuration remains deployment-specific.
+93. **Secure HTTP headers** — Helmet and no-store API caching are implemented; production HTTPS and header enforcement remain deployment configuration.
+94. **Environment configuration** — Strengthened: required values, JWT/cron lengths, port range, SMTP completeness, and valid HTTP(S) client origin are validated at startup.
 95. **Database relationships** — Prisma relations/cascades exist; current migration is applied.
 96. **Database indexing** — User/status/renewal, payment-date, and reminder indexes exist.
 97. **Database transactions** — Payment recording and CSV insertion use transactions; reminder delivery is not fully transactional.
 98. **Database migrations** — Implemented and applied: additive feature migration; `prisma migrate status` reports the local schema up to date.
 99. **Database backups** — Not configured.
-100. **Data isolation** — User scoping is present in relevant source; multi-user isolation tests are missing.
-101. **Session management** — Implemented in source: seven-day JWT with database session-version checks and revocation on logout/password change.
+100. **Data isolation** — Implemented and integration-tested across disposable accounts for subscriptions and payment records.
+101. **Session management** — Implemented and integration-tested: seven-day JWT cookies use database session-version checks and logout revocation.
 102. **Email outbox** — Implemented in source: deduplicated persistence, leases, bounded retries, and error logging.
 103. **Application logging** — Partial: reminder/outbox failures use structured JSON console events; centralized logging/observability is absent.
 
