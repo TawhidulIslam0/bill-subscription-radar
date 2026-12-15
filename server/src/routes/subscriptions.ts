@@ -5,6 +5,7 @@ import { prisma } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { addCycle, dateOnly, daysBetween, todayUtc } from "../utils/dates.js";
 import { parseCsv, stringifyCsv } from "../utils/csv.js";
+import { extractReceiptText } from "../services/receipt-ocr.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -261,7 +262,7 @@ router.get("/payments", async (req, res, next) => {
       orderBy: [{ paidOn: "desc" }, { createdAt: "desc" }],
       include: {
         subscription: { select: { id: true, name: true, currency: true } },
-        receipt: { select: { id: true, fileName: true, mimeType: true, uploadedAt: true } }
+        receipt: { select: { id: true, fileName: true, mimeType: true, uploadedAt: true, extractedJson: true, extractedAt: true } }
       }
     });
     res.json({ payments });
@@ -296,11 +297,34 @@ router.post("/payments/:paymentId/receipt", async (req, res, next) => {
     });
     if (!payment) return res.status(404).json({ error: "Payment not found." });
     const fileName = basename(parsed.data.fileName).replace(/[\u0000-\u001f\u007f"]/g, "_").slice(0, 120) || "receipt";
+    const extraction = await extractReceiptText(parsed.data.mimeType, bytes);
     const receipt = await prisma.receipt.upsert({
       where: { paymentLogId: payment.id },
-      create: { paymentLogId: payment.id, fileName, mimeType: parsed.data.mimeType, data: bytes },
-      update: { fileName, mimeType: parsed.data.mimeType, data: bytes, uploadedAt: new Date() },
-      select: { id: true, fileName: true, mimeType: true, uploadedAt: true }
+      create: {
+        paymentLogId: payment.id, fileName, mimeType: parsed.data.mimeType, data: bytes,
+        extractedText: extraction.text || null,
+        extractedJson: {
+          merchant: extraction.merchant,
+          amountCents: extraction.amountCents,
+          currency: extraction.currency,
+          paidOn: extraction.paidOn,
+          confidence: extraction.confidence
+        },
+        extractedAt: new Date()
+      },
+      update: {
+        fileName, mimeType: parsed.data.mimeType, data: bytes, uploadedAt: new Date(),
+        extractedText: extraction.text || null,
+        extractedJson: {
+          merchant: extraction.merchant,
+          amountCents: extraction.amountCents,
+          currency: extraction.currency,
+          paidOn: extraction.paidOn,
+          confidence: extraction.confidence
+        },
+        extractedAt: new Date()
+      },
+      select: { id: true, fileName: true, mimeType: true, uploadedAt: true, extractedJson: true, extractedAt: true }
     });
     res.status(201).json({ receipt });
   } catch (error) { next(error); }
