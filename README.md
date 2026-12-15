@@ -1,94 +1,161 @@
 # Bill & Subscription Radar
 
-A privacy-first, manual-entry bill and subscription tracker. No bank linking, Plaid, or transaction scraping.
+Bill & Subscription Radar is a privacy-first, manual-entry dashboard for recurring bills, subscriptions, free trials, and payment history. It does not collect bank credentials or connect to financial accounts.
 
-## Included
-- React + TypeScript + Vite dashboard with responsive layout
-- Express + TypeScript REST API
-- PostgreSQL + Prisma schema and migration-ready workflow
-- Email/password authentication with bcrypt, password recovery, email verification, and revocable HTTP-only JWT sessions
-- User-scoped subscription CRUD, pause/cancel, renew/payment history
-- Timezone-aware trial/reminder processing, user notification preferences, and in-app notification history
-- Custom categories/templates, subscription notes/cancellation links, price history and payment status
-- CSV import preview/column mapping/export, bulk actions, payment receipts, and full account export
-- Retryable email outbox, processed by the protected daily reminder endpoint
-- Docker Compose for PostgreSQL and the app services
-- Basic API health endpoint and deployment/security notes
+## Highlights
+
+- Responsive React and TypeScript dashboard
+- Secure email/password authentication with bcrypt and revocable HTTP-only JWT sessions
+- Subscription, trial, category, template, notes, and cancellation-link management
+- Monthly and annual spending summaries grouped by currency
+- Renewal calendar, upcoming-renewal reminders, payment history, receipts, and OCR extraction
+- CSV import preview, mapping, validation, and export
+- Full account JSON export
+- In-app notifications and retryable email outbox
+- PostgreSQL and Prisma migrations
+- Docker Compose support
+
+## Technology
+
+| Area | Technology |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite |
+| Backend | Node.js, Express, TypeScript |
+| Database | PostgreSQL, Prisma |
+| Authentication | bcrypt, JSON Web Tokens, HTTP-only cookies |
+| Email | Nodemailer with persistent outbox retries |
+| Receipt OCR | pdf-parse and Tesseract.js |
+| Infrastructure | Docker Compose |
 
 ## Requirements
-- Node.js 20+
-- npm 10+
-- Docker Desktop (recommended) or PostgreSQL 15+
 
-## Run locally
+- Node.js 20 or newer
+- npm 10 or newer
+- PostgreSQL 15 or newer, or Docker Desktop
 
-1. Copy environment templates:
+## Local setup
 
-   ```bash
-   cp server/.env.example server/.env
-   cp client/.env.example client/.env
-   ```
+### 1. Configure the environment
 
-2. Start PostgreSQL:
+Create `server/.env`:
 
-   ```bash
-   docker compose up -d db
-   ```
+```dotenv
+DATABASE_URL="postgresql://radar:radar_dev_password@localhost:5432/radar?schema=public"
+PORT=4000
+NODE_ENV=development
+CLIENT_ORIGIN=http://localhost:5173
+JWT_SECRET=replace-with-a-random-secret-at-least-32-characters
+COOKIE_SECURE=false
+CRON_SECRET=replace-with-a-different-random-secret-at-least-32-characters
 
-3. Install dependencies and prepare the database:
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASS=
+SMTP_FROM="Bill & Subscription Radar <alerts@example.com>"
+```
 
-   ```bash
-   npm install
-   npm run install:all
-   npm run db:generate
-   npm run db:migrate
-   ```
+Create `client/.env` when the API is hosted at a different origin:
 
-4. Start API and web client in separate terminals:
+```dotenv
+VITE_API_URL=http://localhost:4000
+```
 
-   ```bash
-   npm run dev:server
-   npm run dev:client
-   ```
+Leave `VITE_API_URL` empty for the default Vite `/api` proxy.
 
-5. Open http://localhost:5173 and register an account.
+### 2. Start PostgreSQL
 
-The API runs on http://localhost:4000. Vite proxies `/api` to the API.
+```bash
+docker compose up -d db
+```
+
+### 3. Install and prepare the application
+
+```bash
+npm install
+npm run install:all
+npm run db:generate
+npm run db:migrate
+```
+
+### 4. Start the application
+
+Run each command in its own terminal:
+
+```bash
+npm run dev:server
+npm run dev:client
+```
+
+Open:
+
+- Web app: http://localhost:5173
+- API health: http://localhost:4000/api/health
+
+The Vite server proxies `/api` requests to `http://localhost:4000`.
 
 ## Docker
 
-Set values in `server/.env`, then:
+Configure `server/.env`, then start the complete Compose stack:
 
 ```bash
 docker compose up --build
 ```
 
-The web app is available at http://localhost:5173 and API at http://localhost:4000.
+This starts PostgreSQL, the API, the web client, and the local reminder scheduler.
 
-## Daily reminders
+## Environment reference
 
-The Docker Compose setup includes a `reminder-scheduler` service that calls the protected endpoint immediately and once every 24 hours.
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | PostgreSQL connection URL |
+| `JWT_SECRET` | Yes | Signs session JWTs; at least 32 characters |
+| `CRON_SECRET` | Yes | Protects the reminder worker; at least 32 characters |
+| `PORT` | No | API port; defaults to `4000` |
+| `CLIENT_ORIGIN` | No | Allowed browser origin; defaults to `http://localhost:5173` |
+| `COOKIE_SECURE` | No | Set `true` when cookies must use HTTPS |
+| `NODE_ENV` | No | Application environment; defaults to `development` |
+| `SMTP_HOST` | For email | SMTP server hostname |
+| `SMTP_PORT` | No | SMTP port; defaults to `587` |
+| `SMTP_SECURE` | No | Set `true` for implicit TLS |
+| `SMTP_USER` | For email | SMTP account or relay username |
+| `SMTP_PASS` | For email | SMTP password or API relay credential |
+| `SMTP_FROM` | No | From name and address for notification emails |
 
-For a local or hosted non-Docker deployment, call the protected endpoint once per day:
+SMTP host, username, and password must be configured together. Leave them empty for local development; reminder emails will remain queued until SMTP is configured.
 
-```bash
-curl -X POST https://YOUR_API_HOST/api/internal/run-reminders \
-  -H "x-cron-secret: YOUR_CRON_SECRET"
-```
+## Reminder scheduler
 
-Set `CRON_SECRET`. Reminder dates are calculated in each user's configured IANA timezone. In-app notifications are recorded according to the user's preferences; eligible emails are queued and retried with exponential backoff. Actual email delivery requires SMTP configuration. Notification/outbox dedupe keys prevent duplicate queued reminders.
+The Docker Compose stack includes `reminder-scheduler`, which calls the protected reminder endpoint immediately and then every 24 hours.
 
-You can also run the reminder worker once manually:
+Run the reminder worker manually:
 
 ```bash
 npm run reminders:run --workspace server
 ```
 
-The Docker scheduler is included for local Compose deployments. Production hosts should still configure monitoring and restart/retry policies. The included outbox worker is a compact single-process implementation; use a managed queue and distributed rate limiting for a multi-instance production deployment.
+Call it from an external scheduler with:
+
+```bash
+curl --fail --silent --show-error \
+  -X POST "https://YOUR_API_HOST/api/internal/run-reminders" \
+  -H "x-cron-secret: YOUR_CRON_SECRET"
+```
+
+Reminder dates are calculated using each user's IANA timezone. The worker:
+
+- Converts expired trials to paid subscriptions
+- Creates deduplicated in-app notifications
+- Queues deduplicated email reminders
+- Processes the email outbox
+- Applies bounded retry backoff
+
+The included scheduler and outbox worker are suitable for local and small deployments. Multi-instance production deployments should use distributed rate limiting and a managed queue or scheduler.
 
 ## CSV format
 
-The importer accepts headers such as:
+Subscription imports accept common headers, including:
 
 ```csv
 name,amount,currency,billing_cycle,next_renewal_date,category
@@ -96,21 +163,86 @@ Netflix,15.49,USD,monthly,2027-01-05,streaming
 Gym,45,USD,monthly,2027-01-10,fitness
 ```
 
-`amount` is a decimal major-unit value and is converted to integer cents. Dates must be `YYYY-MM-DD`. Imported rows are validated individually; invalid rows are skipped with an error message.
+Amounts use decimal major-unit values and are converted to integer cents. Dates must use `YYYY-MM-DD`. Invalid rows are skipped while valid rows can be imported. Preview mode can also report duplicates before insertion.
 
-## Security and production checklist
-- Use HTTPS in production; set `COOKIE_SECURE=true`.
-- Set strong unique `JWT_SECRET` and `CRON_SECRET`.
-- Back up PostgreSQL regularly and test restores before launch. Docker Compose users can create a database dump with `docker compose exec -T db pg_dump -U radar radar > radar-backup.sql`.
-- Configure SMTP credentials using a provider-specific app password/API relay.
-- Restrict CORS to your deployed client origin using `CLIENT_ORIGIN`.
-- Add distributed API rate limiting/WAF, database backups, monitoring, and email delivery observability before public launch. Authentication endpoints have process-local throttles, which are not shared across instances.
-- Review privacy policy, terms, retention/deletion, and applicable tax/privacy obligations.
-- Add automated integration tests and a managed background queue before treating this as a high-availability service.
-- Review the draft [Privacy Policy](./PRIVACY_POLICY.md) and [Terms of Service](./TERMS_OF_SERVICE.md); replace their operator/provider placeholders and obtain legal review before public launch.
+Other supported aliases include `billingCycle`, `cycle`, `renewalDate`, `trialEndsAt`, `remindDaysBefore`, `cancellationUrl`, and `notes`.
 
-## Notes
-- No financial account credentials or bank data are collected.
-- Currency conversion is intentionally not performed. Dashboard totals are calculated per currency to avoid misleading cross-currency totals.
-- Billing cycle normalization: weekly × 52 / 12, monthly × 1, quarterly ÷ 3, annual ÷ 12.
-- “Mark paid” records the actual payment and advances the next date using calendar arithmetic.
+## Validation and testing
+
+Run all server tests:
+
+```bash
+npm run test --workspace server
+```
+
+Run the production build:
+
+```bash
+npm run build
+```
+
+Validate the database schema:
+
+```bash
+npm run prisma:validate --workspace server
+npm run prisma:status --workspace server
+```
+
+Build the Docker images:
+
+```bash
+docker compose build
+docker compose config --quiet
+```
+
+The local suite covers date and timezone calculations, CSV parsing and serialization, authentication and rate limiting, subscription/payment integration, dashboard data, CSV and account exports, reminder execution, and cross-user isolation.
+
+## Database operations
+
+Apply migrations during development:
+
+```bash
+npm run db:migrate
+```
+
+Open Prisma Studio:
+
+```bash
+npm run db:studio
+```
+
+Create and restore a PostgreSQL backup from Docker Compose:
+
+```bash
+docker compose exec -T db pg_dump -U radar radar > radar-backup.sql
+docker compose exec -T db psql -U radar -d radar < radar-backup.sql
+```
+
+Test restores regularly before relying on them.
+
+## Production checklist
+
+- Deploy behind HTTPS and set `COOKIE_SECURE=true`
+- Set strong, unique `JWT_SECRET` and `CRON_SECRET`
+- Set `CLIENT_ORIGIN` to the deployed frontend origin
+- Configure SMTP and verify real email delivery
+- Configure a monitored daily production reminder job
+- Configure database backups, restore testing, and retention
+- Add centralized logs and application monitoring
+- Use distributed rate limiting and a managed queue for multiple API instances
+- Restrict CORS and keep secrets outside source control
+- Review the draft [Privacy Policy](./PRIVACY_POLICY.md) and [Terms of Service](./TERMS_OF_SERVICE.md)
+- Replace legal/operator placeholders and complete legal review before public launch
+
+## Behavior and privacy notes
+
+- The app does not collect bank credentials or transaction data.
+- Currency conversion is intentionally not performed.
+- Dashboard totals are calculated per currency.
+- Billing cycle normalization is weekly: 52/12 per month, monthly: 1, quarterly: 1/3, annual: 1/12.
+- Marking a payment paid records the payment and advances the renewal date.
+- Account deletion removes the associated user data through Prisma cascading deletes.
+
+## Implementation status
+
+Detailed implementation and verification status is maintained in [IMPLEMENTATION_REPORT.md](./IMPLEMENTATION_REPORT.md).
