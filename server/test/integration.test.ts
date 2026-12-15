@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { prisma } from "../src/db.js";
+
+const port = 4011;
+const baseUrl = `http://localhost:${port}`;
+let api: ChildProcess;
+let userAId = "";
+let userBId = "";
+
+async function waitForApi() {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      const response = await fetch(`${baseUrl}/api/health`);
+      if (response.ok) return;
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error("Integration API did not start.");
+}
+
+async function request(path: string, options: RequestInit = {}, cookie?: string) {
+  const headers = new Headers(options.headers);
+  if (options.body && !headers.has("content-type")) headers.set("content-type", "application/json");
+  if (cookie) headers.set("cookie", cookie);
+  const response = await fetch(`${baseUrl}${path}`, { ...options, headers });
+  const setCookie = response.headers.get("set-cookie");
+  const sessionCookie = setCookie?.split(";")[0];
+  const body = response.headers.get("content-type")?.includes("application/json")
+    ? await response.json()
+    : await response.text();
+  return { response, body, sessionCookie };
+}
+
+before(async () => {
+  api = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  await waitForApi();
+});
+
+after(async () => {
+  if (userAId) await prisma.user.deleteMany({ where: { id: userAId } }).catch(() => {});
+  if (userBId) await prisma.user.deleteMany({ where: { id: userBId } }).catch(() => {});
+  await prisma.$disconnect();
+  api?.kill();
+});
+
+test("register, login, subscriptions, payments, and user isolation", async () => {
+  const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const emailA = `radar-a-${suffix}@example.com`;
+  const emailB = `radar-b-${suffix}@example.com`;
+  const password = "TestPassword123!";
+
+  const registeredA = await request("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email: emailA, password })
+  });
+  assert.equal(registeredA.response.status, 201);
+  assert.ok(registeredA.sessionCookie);
+  userAId = registeredA.body.user.id;
+
+  const loggedOut = await request("/api/auth/logout", { method: "POST" }, registeredA.sessionCookie);
+  assert.equal(loggedOut.response.status, 200);
+
+  const loginA = await request("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: emailA, password })
+  });
+  assert.equal(loginA.response.status, 200);
+  assert.ok(loginA.sessionCookie);
+  const cookieA = loginA.sessionCookie!;
+
+  const me = await request("/api/auth/me", {}, cookieA);
+  assert.equal(me.response.status, 200);
+  assert.equal(me.body.user.email, emailA);
+
+  const cronUnauthorized = await request("/api/internal/run-reminders", { method: "POST" });
+  assert.equal(cronUnauthorized.response.status, 401);
+  const cronAuthorized = await request("/api/internal/run-reminders", {
+    method: "POST",
+    headers: { "x-cron-secret": process.env.CRON_SECRET ?? "" }
+  });
+  assert.equal(cronAuthorized.response.status, 200);
+  assert.equal(cronAuthorized.body.ok, true);
+
+  const unauthenticated = await request("/api/subscriptions");
+  assert.equal(unauthenticated.response.status, 401);
+
+  const created = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Integration Stream",
+      category: "Entertainment",
+      amountCents: 1299,
+      currency: "USD",
+      billingCycle: "monthly",
+      nextRenewalDate: "2026-12-20",
+      remindDaysBefore: 3,
+      isTrial: false,
+      trialEndsAt: null,
+      notes: "Created by integration test",
+      cancellationUrl: "https://example.com/cancel"
+    })
+  }, cookieA);
+  assert.equal(created.response.status, 201);
+  const subscriptionId = created.body.subscription.id;
+
+  const edited = await request(`/api/subscriptions/${subscriptionId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name: "Integration Stream Plus", amountCents: 1499 })
+  }, cookieA);
+  assert.equal(edited.response.status, 200);
+  assert.equal(edited.body.subscription.name, "Integration Stream Plus");
+  assert.equal(edited.body.subscription.amountCents, 1499);
+
+  for (const status of ["paused", "active", "canceled", "active"]) {
+    const transitioned = await request(`/api/subscriptions/${subscriptionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status })
+    }, cookieA);
+    assert.equal(transitioned.response.status, 200);
+    assert.equal(transitioned.body.subscription.status, status);
+  }
+
+  const trial = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Integration Trial",
+      category: "Software",
+      amountCents: 2000,
+      currency: "USD",
+      billingCycle: "monthly",
+      nextRenewalDate: "2026-12-22",
+      trialEndsAt: "2026-12-22",
+      remindDaysBefore: 2,
+      isTrial: true,
+      status: "active"
+    })
+  }, cookieA);
+  assert.equal(trial.response.status, 201);
+  assert.equal(trial.body.subscription.isTrial, true);
+  assert.equal(trial.body.subscription.trialEndsAt.slice(0, 10), "2026-12-22");
+
+  const renewed = await request(`/api/subscriptions/${subscriptionId}/renew`, {
+    method: "POST",
+    body: JSON.stringify({ paidAmountCents: 1299, paidOn: "2026-12-15", note: "Integration payment" })
+  }, cookieA);
+  assert.equal(renewed.response.status, 200);
+  assert.ok(renewed.body.payment);
+
+  const paymentId = renewed.body.payment.id;
+  const paymentHistory = await request("/api/subscriptions/payments", {}, cookieA);
+  assert.equal(paymentHistory.response.status, 200);
+  assert.equal(paymentHistory.body.payments.length, 1);
+  assert.equal(paymentHistory.body.payments[0].id, paymentId);
+
+  const failedPayment = await request(`/api/subscriptions/payments/${paymentId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "failed", note: "Updated integration failure" })
+  }, cookieA);
+  assert.equal(failedPayment.response.status, 200);
+  assert.equal(failedPayment.body.payment.status, "failed");
+
+  const subscriptionAfterFailure = await request("/api/subscriptions", {}, cookieA);
+  assert.equal(subscriptionAfterFailure.response.status, 200);
+  const streamAfterFailure = subscriptionAfterFailure.body.subscriptions.find((item: any) => item.id === subscriptionId);
+  assert.equal(streamAfterFailure.nextRenewalDate.slice(0, 10), "2026-12-20");
+  assert.ok(streamAfterFailure.priceIncrease);
+  assert.equal(streamAfterFailure.priceIncrease.currentMonthlyCents, 1499);
+  assert.equal(streamAfterFailure.priceIncrease.previousMonthlyCents, 1299);
+
+  const paidAgain = await request(`/api/subscriptions/payments/${paymentId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "paid" })
+  }, cookieA);
+  assert.equal(paidAgain.response.status, 200);
+  assert.equal(paidAgain.body.payment.status, "paid");
+
+  const overdueUpdate = await request(`/api/subscriptions/${subscriptionId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ nextRenewalDate: "2026-12-10" })
+  }, cookieA);
+  assert.equal(overdueUpdate.response.status, 200);
+
+  const paymentExport = await request("/api/subscriptions/payments/export.csv", {}, cookieA);
+  assert.equal(paymentExport.response.status, 200);
+  assert.match(paymentExport.body, /subscription,amount,currency/);
+
+  const dashboard = await request("/api/dashboard/summary", {}, cookieA);
+  assert.equal(dashboard.response.status, 200);
+  assert.equal(dashboard.body.statusCounts.active, 2);
+  assert.equal(dashboard.body.statusCounts.trials, 1);
+  assert.equal(dashboard.body.byCurrency.USD.monthlyCents, 3499);
+  assert.equal(dashboard.body.byCurrency.USD.annualCents, 41988);
+  assert.equal(dashboard.body.overdue.length, 1);
+  assert.equal(dashboard.body.paymentHistory.length, 1);
+  assert.ok(Array.isArray(dashboard.body.monthlySpendTrend.USD));
+
+  const deletedPayment = await request(`/api/subscriptions/payments/${paymentId}`, {
+    method: "DELETE"
+  }, cookieA);
+  assert.equal(deletedPayment.response.status, 200);
+
+  const listed = await request("/api/subscriptions", {}, cookieA);
+  assert.equal(listed.response.status, 200);
+  assert.equal(listed.body.subscriptions.length, 2);
+  assert.ok(listed.body.subscriptions.some((item: any) => item.name === "Integration Stream Plus"));
+
+  const bulkPaused = await request("/api/subscriptions/bulk", {
+    method: "POST",
+    body: JSON.stringify({ ids: [subscriptionId, trial.body.subscription.id], action: "pause" })
+  }, cookieA);
+  assert.equal(bulkPaused.response.status, 200);
+  assert.equal(bulkPaused.body.updatedCount, 2);
+
+  const registerB = await request("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email: emailB, password })
+  });
+  assert.equal(registerB.response.status, 201);
+  assert.ok(registerB.sessionCookie);
+  userBId = registerB.body.user.id;
+  const cookieB = registerB.sessionCookie!;
+
+  const crossUser = await request(`/api/subscriptions/${subscriptionId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name: "Unauthorized rename" })
+  }, cookieB);
+  assert.equal(crossUser.response.status, 404);
+
+  const userBSubscriptions = await request("/api/subscriptions", {}, cookieB);
+  assert.equal(userBSubscriptions.response.status, 200);
+  assert.equal(userBSubscriptions.body.subscriptions.length, 0);
+
+  const deleted = await request(`/api/subscriptions/${subscriptionId}`, { method: "DELETE" }, cookieA);
+  assert.equal(deleted.response.status, 200);
+});
