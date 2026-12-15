@@ -73,6 +73,10 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   assert.equal(loginA.response.status, 200);
   assert.ok(loginA.sessionCookie);
   const cookieA = loginA.sessionCookie!;
+  const wrongOrigin = await request("/api/auth/me", {
+    headers: { origin: "https://attacker.example" }
+  }, cookieA);
+  assert.equal(wrongOrigin.response.status, 403);
 
   const me = await request("/api/auth/me", {}, cookieA);
   assert.equal(me.response.status, 200);
@@ -89,6 +93,10 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
 
   const unauthenticated = await request("/api/subscriptions");
   assert.equal(unauthenticated.response.status, 401);
+
+  const missingRoute = await request("/api/this-route-does-not-exist");
+  assert.equal(missingRoute.response.status, 404);
+  assert.equal(missingRoute.body.error, "Route not found.");
 
   const created = await request("/api/subscriptions", {
     method: "POST",
@@ -226,6 +234,12 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   userBId = registerB.body.user.id;
   const cookieB = registerB.sessionCookie!;
 
+  const crossUserPayment = await request(`/api/subscriptions/payments/${paymentId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "failed" })
+  }, cookieB);
+  assert.equal(crossUserPayment.response.status, 404);
+
   const crossUser = await request(`/api/subscriptions/${subscriptionId}`, {
     method: "PATCH",
     body: JSON.stringify({ name: "Unauthorized rename" })
@@ -238,4 +252,9 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
 
   const deleted = await request(`/api/subscriptions/${subscriptionId}`, { method: "DELETE" }, cookieA);
   assert.equal(deleted.response.status, 200);
+
+  const logoutA = await request("/api/auth/logout", { method: "POST" }, cookieA);
+  assert.equal(logoutA.response.status, 200);
+  const revokedSession = await request("/api/auth/me", {}, cookieA);
+  assert.equal(revokedSession.response.status, 401);
 });
