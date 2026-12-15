@@ -67,7 +67,9 @@ The web app is available at http://localhost:5173 and API at http://localhost:40
 
 ## Daily reminders
 
-Call the protected endpoint once per day from a scheduler (GitHub Actions, Render Cron, Railway Cron, etc.):
+The Docker Compose setup includes a `reminder-scheduler` service that calls the protected endpoint immediately and once every 24 hours.
+
+For a local or hosted non-Docker deployment, call the protected endpoint once per day:
 
 ```bash
 curl -X POST https://YOUR_API_HOST/api/internal/run-reminders \
@@ -76,7 +78,13 @@ curl -X POST https://YOUR_API_HOST/api/internal/run-reminders \
 
 Set `CRON_SECRET`. Reminder dates are calculated in each user's configured IANA timezone. In-app notifications are recorded according to the user's preferences; eligible emails are queued and retried with exponential backoff. Actual email delivery requires SMTP configuration. Notification/outbox dedupe keys prevent duplicate queued reminders.
 
-No scheduler is provisioned automatically. Configure and monitor a daily job in the deployment environment. The included outbox worker is a compact single-process implementation; use a managed queue and distributed rate limiting for a multi-instance production deployment.
+You can also run the reminder worker once manually:
+
+```bash
+npm run reminders:run --workspace server
+```
+
+The Docker scheduler is included for local Compose deployments. Production hosts should still configure monitoring and restart/retry policies. The included outbox worker is a compact single-process implementation; use a managed queue and distributed rate limiting for a multi-instance production deployment.
 
 ## CSV format
 
