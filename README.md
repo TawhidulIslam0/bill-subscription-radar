@@ -103,6 +103,8 @@ Configure `server/.env`, then start the complete Compose stack:
 docker compose up --build
 ```
 
+Compose overrides the server's local `DATABASE_URL` with the internal PostgreSQL service address. The web client proxies `/api` requests to the API in the Compose network. Environment files and host dependencies are excluded from both image build contexts.
+
 This starts PostgreSQL, the API, the web client, and the local reminder scheduler.
 
 ## Environment reference
@@ -127,7 +129,7 @@ SMTP host, username, and password must be configured together. Leave them empty 
 
 ## Reminder scheduler
 
-The Docker Compose stack includes `reminder-scheduler`, which calls the protected reminder endpoint immediately and then every 24 hours.
+The Docker Compose stack includes `reminder-scheduler`, which waits for the API health check, calls the protected reminder endpoint, and retries failed calls after 60 seconds. After a successful run it waits 24 hours before running again.
 
 Run the reminder worker manually:
 
@@ -143,7 +145,7 @@ curl --fail --silent --show-error \
   -H "x-cron-secret: YOUR_CRON_SECRET"
 ```
 
-Reminder dates are calculated using each user's IANA timezone. The worker:
+Renewal and trial day comparisons, including dashboard overdue/upcoming status, use each user's IANA timezone. The worker:
 
 - Converts expired trials to paid subscriptions
 - Creates deduplicated in-app notifications
