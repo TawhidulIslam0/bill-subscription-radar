@@ -10,6 +10,15 @@ export default defineConfig({
     proxy: { "/api": { target: "http://localhost:4000", changeOrigin: true } }
   },
 
+  preview: {
+    proxy: {
+      "/api": {
+        target: process.env.API_PROXY_TARGET ?? "http://localhost:4000",
+        changeOrigin: true
+      }
+    }
+  },
+
   esbuild: {
     target: "esnext",
   },
