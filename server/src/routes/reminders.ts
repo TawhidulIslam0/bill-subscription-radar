@@ -91,7 +91,7 @@ router.post("/run-reminders", async (req, res, next) => {
           ? item.user.overdueNotifications
           : type === "trial" ? item.user.trialNotifications : item.user.renewalNotifications;
         if (!preferenceEnabled) continue;
-        if (daysUntil >= 0 && daysUntil !== item.remindDaysBefore) continue;
+        if (daysUntil > item.remindDaysBefore) continue;
 
         const eventKey = `${type}:${item.id}:${targetDate.toISOString().slice(0, 10)}`;
         const title = type === "overdue"
