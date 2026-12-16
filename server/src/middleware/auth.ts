@@ -5,7 +5,7 @@ import { prisma } from "../db.js";
 
 declare global {
   namespace Express {
-    interface Request { userId?: string; }
+    interface Request { userId?: string; timeZone?: string; }
   }
 }
 
@@ -28,12 +28,16 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return res.status(403).json({ error: "Request origin is not allowed." });
   }
   try {
-    const user = await prisma.user.findUnique({ where: { id: payload.sub }, select: { sessionVersion: true } });
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { sessionVersion: true, timeZone: true }
+    });
     if (!user || user.sessionVersion !== payload.version) {
       res.clearCookie("radar_session", { httpOnly: true, sameSite: "lax", secure: config.cookieSecure, path: "/" });
       return res.status(401).json({ error: "Session has been revoked. Please sign in again." });
     }
     req.userId = payload.sub;
+    req.timeZone = user.timeZone;
     next();
   } catch (error) {
     next(error);
