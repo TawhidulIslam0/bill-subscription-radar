@@ -55,6 +55,12 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   const emailB = `radar-b-${suffix}@example.com`;
   const password = "TestPassword123!";
 
+  const invalidCurrencyRegistration = await request("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email: emailA, password, defaultCurrency: "1$!" })
+  });
+  assert.equal(invalidCurrencyRegistration.response.status, 400);
+
   const registeredA = await request("/api/auth/register", {
     method: "POST",
     body: JSON.stringify({ email: emailA, password })
@@ -117,6 +123,19 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   assert.equal(created.response.status, 201);
   const subscriptionId = created.body.subscription.id;
 
+  const invalidCurrencySubscription = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Invalid Currency",
+      amountCents: 500,
+      currency: "1$!",
+      billingCycle: "monthly",
+      nextRenewalDate: "2026-12-20",
+      remindDaysBefore: 3
+    })
+  }, cookieA);
+  assert.equal(invalidCurrencySubscription.response.status, 400);
+
   const trialWithoutEnd = await request("/api/subscriptions", {
     method: "POST",
     body: JSON.stringify({
@@ -132,12 +151,37 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   assert.equal(trialWithoutEnd.response.status, 400);
   assert.equal(trialWithoutEnd.body.error, "Trial end date is required for trials.");
 
+  const trialWithMismatchedDates = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Trial With Mismatched Dates",
+      amountCents: 0,
+      currency: "USD",
+      billingCycle: "monthly",
+      nextRenewalDate: "2026-12-20",
+      trialEndsAt: "2026-12-21",
+      remindDaysBefore: 3,
+      isTrial: true
+    })
+  }, cookieA);
+  assert.equal(trialWithMismatchedDates.response.status, 400);
+
   const trialUpdateWithoutEnd = await request(`/api/subscriptions/${subscriptionId}`, {
     method: "PATCH",
     body: JSON.stringify({ isTrial: true })
   }, cookieA);
   assert.equal(trialUpdateWithoutEnd.response.status, 400);
   assert.equal(trialUpdateWithoutEnd.body.error, "Trial end date is required for trials.");
+
+  const trialUpdateWithMismatchedDates = await request(`/api/subscriptions/${subscriptionId}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      isTrial: true,
+      trialEndsAt: "2026-12-20",
+      nextRenewalDate: "2026-12-21"
+    })
+  }, cookieA);
+  assert.equal(trialUpdateWithMismatchedDates.response.status, 400);
 
   const edited = await request(`/api/subscriptions/${subscriptionId}`, {
     method: "PATCH",
@@ -181,6 +225,18 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   }, cookieA);
   assert.equal(renewed.response.status, 200);
   assert.ok(renewed.body.payment);
+
+  const invalidRenewalDate = await request(`/api/subscriptions/${subscriptionId}/renew`, {
+    method: "POST",
+    body: JSON.stringify({ paidOn: "2026-02-31" })
+  }, cookieA);
+  assert.equal(invalidRenewalDate.response.status, 400);
+
+  const excessiveRenewalAmount = await request(`/api/subscriptions/${subscriptionId}/renew`, {
+    method: "POST",
+    body: JSON.stringify({ paidAmountCents: 100_000_001 })
+  }, cookieA);
+  assert.equal(excessiveRenewalAmount.response.status, 400);
 
   const paymentId = renewed.body.payment.id;
   const paymentHistory = await request("/api/subscriptions/payments", {}, cookieA);
@@ -240,6 +296,15 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   assert.equal(csvPreview.body.validCount, 1);
   assert.equal(csvPreview.body.invalidCount, 0);
 
+  const invalidCurrencyCsv = await request("/api/subscriptions/import/preview", {
+    method: "POST",
+    body: JSON.stringify({
+      csvText: "name,amount,currency,billing_cycle,next_renewal_date\nBad currency,1,1$!,monthly,2027-02-01"
+    })
+  }, cookieA);
+  assert.equal(invalidCurrencyCsv.response.status, 200);
+  assert.equal(invalidCurrencyCsv.body.invalidCount, 1);
+
   const csvImport = await request("/api/subscriptions/import", {
     method: "POST",
     body: JSON.stringify({
@@ -275,6 +340,24 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   }, cookieA);
   assert.equal(expiredTrial.response.status, 201);
 
+  const reminderDate = new Date();
+  reminderDate.setUTCHours(0, 0, 0, 0);
+  reminderDate.setUTCDate(reminderDate.getUTCDate() + 2);
+  const missedReminderWindow = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Reminder after a missed scheduler run",
+      category: "Software",
+      amountCents: 500,
+      currency: "USD",
+      billingCycle: "monthly",
+      nextRenewalDate: reminderDate.toISOString().slice(0, 10),
+      remindDaysBefore: 3,
+      status: "active"
+    })
+  }, cookieA);
+  assert.equal(missedReminderWindow.response.status, 201);
+
   const reminderRun = await request("/api/internal/run-reminders", {
     method: "POST",
     headers: { "x-cron-secret": process.env.CRON_SECRET ?? "" }
@@ -286,6 +369,7 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   const reminderNotifications = await request("/api/notifications", {}, cookieA);
   assert.equal(reminderNotifications.response.status, 200);
   assert.equal(reminderNotifications.body.notifications.some((item: any) => item.title === "Free trial ended"), true);
+  assert.equal(reminderNotifications.body.notifications.some((item: any) => item.message.includes("Reminder after a missed scheduler run")), true);
 
   const deletedPayment = await request(`/api/subscriptions/payments/${paymentId}`, {
     method: "DELETE"
@@ -294,8 +378,26 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
 
   const listed = await request("/api/subscriptions", {}, cookieA);
   assert.equal(listed.response.status, 200);
-  assert.equal(listed.body.subscriptions.length, 4);
+  assert.equal(listed.body.subscriptions.length, 5);
   assert.ok(listed.body.subscriptions.some((item: any) => item.name === "Integration Stream Plus"));
+  assert.ok(listed.body.subscriptions.some((item: any) => item.name === "Reminder after a missed scheduler run"));
+
+  const noBodySubscription = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "No-body renewal",
+      amountCents: 500,
+      currency: "USD",
+      billingCycle: "monthly",
+      nextRenewalDate: "2027-01-20",
+      remindDaysBefore: 3
+    })
+  }, cookieA);
+  assert.equal(noBodySubscription.response.status, 201);
+  const noBodyRenewal = await request(`/api/subscriptions/${noBodySubscription.body.subscription.id}/renew`, {
+    method: "POST"
+  }, cookieA);
+  assert.equal(noBodyRenewal.response.status, 200);
 
   const bulkPaused = await request("/api/subscriptions/bulk", {
     method: "POST",
