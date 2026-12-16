@@ -73,7 +73,7 @@ async function createEmailToken(user: { id: string; email: string }, type: "pass
 router.post("/register", loginLimiter, async (req, res, next) => {
   try {
     const parsed = credentials.extend({
-      defaultCurrency: z.string().length(3).default("USD"),
+      defaultCurrency: z.string().regex(/^[a-zA-Z]{3}$/).transform(value => value.toUpperCase()).default("USD"),
       leadDaysDefault: z.number().int().min(0).max(30).default(3)
     }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
@@ -83,7 +83,7 @@ router.post("/register", loginLimiter, async (req, res, next) => {
       data: {
         email: parsed.data.email,
         passwordHash: await bcrypt.hash(parsed.data.password, 12),
-        defaultCurrency: parsed.data.defaultCurrency.toUpperCase(),
+        defaultCurrency: parsed.data.defaultCurrency,
         leadDaysDefault: parsed.data.leadDaysDefault
       },
       select: { id: true, email: true, defaultCurrency: true, leadDaysDefault: true, sessionVersion: true }
