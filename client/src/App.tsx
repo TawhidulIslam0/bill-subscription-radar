@@ -18,9 +18,19 @@ const templates = [
   { name: "Google One", category: "cloud", cycle: "monthly", amount: 9.99, currency: "USD" }
 ] as const;
 
-const today = () => new Date().toISOString().slice(0, 10);
-const addDays = (n: number) => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const daysLeft = (date: string) => Math.round((Date.parse(`${date.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today()}T00:00:00Z`)) / 86400000);
+const today = (timeZone = "UTC") => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+};
+const addDays = (n: number, timeZone = "UTC") => {
+  const date = new Date(`${today(timeZone)}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + n);
+  return date.toISOString().slice(0, 10);
+};
+const daysLeft = (date: string, timeZone = "UTC") =>
+  Math.round((Date.parse(`${date.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today(timeZone)}T00:00:00Z`)) / 86400000);
 const money = (cents: number, currency: string) => new Intl.NumberFormat(undefined, { style: "currency", currency }).format(cents / 100);
 const monthly = (s: Subscription) => Math.round(s.amountCents * (s.billingCycle === "weekly" ? 52 / 12 : s.billingCycle === "quarterly" ? 1 / 3 : s.billingCycle === "annual" ? 1 / 12 : 1));
 
@@ -68,6 +78,13 @@ export default function App() {
   });
   const [selectedCalendarDay, setSelectedCalendarDay] = useState(today());
 
+  useEffect(() => {
+    if (!user) return;
+    const currentDay = today(user.timeZone ?? "UTC");
+    setSelectedCalendarDay(currentDay);
+    setCalendarMonth(new Date(`${currentDay.slice(0, 7)}-01T00:00:00Z`));
+  }, [user?.timeZone]);
+
   const refresh = async () => {
     const [list, stats, history, alerts, categoryResult, templateResult] = await Promise.all([
       api.list(), api.summary(), api.payments(), api.notifications(), api.categories(), api.templates()
@@ -104,7 +121,7 @@ export default function App() {
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
   const visible = useMemo(() => {
     const filtered = items.filter(s => {
-      const days = daysLeft(s.nextRenewalDate);
+      const days = daysLeft(s.nextRenewalDate, user?.timeZone);
       const matchesRenewal = renewalFilter === "all" ? true :
         renewalFilter === "overdue" ? days < 0 : days >= 0 && days <= Number(renewalFilter);
       return `${s.name} ${s.category}`.toLowerCase().includes(search.toLowerCase()) &&
@@ -119,10 +136,10 @@ export default function App() {
       if (sortBy === "category") return a.category.localeCompare(b.category);
       return a.nextRenewalDate.localeCompare(b.nextRenewalDate);
     });
-  }, [items, search, statusFilter, categoryFilter, cycleFilter, renewalFilter, sortBy]);
+  }, [items, search, statusFilter, categoryFilter, cycleFilter, renewalFilter, sortBy, user?.timeZone]);
   const active = items.filter(s => s.status === "active");
   const trialCount = active.filter(s => s.isTrial).length;
-  const dueSoon = active.filter(s => daysLeft(s.nextRenewalDate) >= 0 && daysLeft(s.nextRenewalDate) <= 7);
+  const dueSoon = active.filter(s => daysLeft(s.nextRenewalDate, user?.timeZone) >= 0 && daysLeft(s.nextRenewalDate, user?.timeZone) <= 7);
   const inactiveByCurrency = items.filter(s => s.status !== "active").reduce<Record<string, number>>((totals, item) => {
     totals[item.currency] = (totals[item.currency] ?? 0) + monthly(item);
     return totals;
@@ -394,7 +411,7 @@ export default function App() {
       </div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-slash">/</span><strong>{activeTab}</strong></div><div className="top-actions"><span className="today-label"><CalendarDays size={15} /> {new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span><button className="primary compact" onClick={() => { setEditing(null); setShowForm(true); }}><Plus size={17} /> Add bill</button></div></header>
+      <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-slash">/</span><strong>{activeTab}</strong></div><div className="top-actions"><span className="today-label"><CalendarDays size={15} /> {new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: user.timeZone ?? "UTC" })}</span><button className="primary compact" onClick={() => { setEditing(null); setShowForm(true); }}><Plus size={17} /> Add bill</button></div></header>
       <div className="page-content">
         {!user.emailVerifiedAt && <div className="verification-banner">Verify your email address to make account recovery possible.<button className="text-button" onClick={async()=>{try{const result=await api.resendVerification();notify(result.message);}catch(err){setError(err instanceof Error?err.message:"Could not resend verification email.");}}}>Resend verification email</button></div>}
         {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={15}/></button></div>}
@@ -412,7 +429,7 @@ export default function App() {
           </div>
           <div className="content-grid">
             <section className="panel upcoming-panel"><div className="panel-head"><div><h3>Coming up next</h3><p>Your next scheduled renewals</p></div><button className="text-button" onClick={() => setActiveTab("Subscriptions")}>View all →</button></div>
-              {active.slice(0,5).length ? active.slice(0,5).map(s => <SubscriptionRow key={s.id} item={s} onPaid={markPaid} onEdit={(x: Subscription) => {setEditing(x);setShowForm(true);}} />) : <Empty onAdd={() => setShowForm(true)} />}
+              {active.slice(0,5).length ? active.slice(0,5).map(s => <SubscriptionRow key={s.id} item={s} timeZone={user.timeZone ?? "UTC"} onPaid={markPaid} onEdit={(x: Subscription) => {setEditing(x);setShowForm(true);}} />) : <Empty onAdd={() => setShowForm(true)} />}
             </section>
             <section className="panel spend-panel"><div className="panel-head"><div><h3>Spend by category</h3><p>Monthly equivalent</p></div><span className="panel-icon"><Activity size={17}/></span></div>
               {summary && Object.entries(summary.byCurrency).length ? Object.entries(summary.byCurrency).map(([currency, data]: any) => <div key={currency}><div className="currency-label">{currency}</div>{Object.entries(data.categories).sort((a:any,b:any)=>b[1]-a[1]).map(([cat,val]: any) => {
@@ -450,7 +467,7 @@ export default function App() {
             {csvPreview.rows.length>8&&<p className="muted">Showing the first 8 rows of {csvPreview.rows.length}.</p>}
             <div className="modal-footer"><button className="secondary" onClick={()=>{setCsvPreview(null);setCsvText("");setCsvColumnMap({});}}>Cancel</button><button className="primary" onClick={()=>void importCsv()} disabled={!csvPreview.validCount||csvPreview.validCount===csvPreview.duplicateCount}>Import valid rows</button></div>
           </section>}
-          <div className="subscription-list">{visible.map(s => <SubscriptionCard key={s.id} item={s} selected={selectedIds.includes(s.id)} busy={busy===`paid:${s.id}`} onSelect={toggleSubscriptionSelection} onPaid={markPaid} onEdit={(x: Subscription)=>{setEditing(x);setShowForm(true);}} onDetails={setViewingSubscription} onDelete={deleteItem} onStatus={changeStatus}/>)}
+          <div className="subscription-list">{visible.map(s => <SubscriptionCard key={s.id} item={s} timeZone={user.timeZone ?? "UTC"} selected={selectedIds.includes(s.id)} busy={busy===`paid:${s.id}`} onSelect={toggleSubscriptionSelection} onPaid={markPaid} onEdit={(x: Subscription)=>{setEditing(x);setShowForm(true);}} onDetails={setViewingSubscription} onDelete={deleteItem} onStatus={changeStatus}/>)}
             {!visible.length && <Empty onAdd={()=>setShowForm(true)}/>}</div>
         </>}
         {activeTab === "Calendar" && <><div className="page-heading"><div><span className="eyebrow">RENEWAL SCHEDULE</span><h1>Subscription calendar</h1><p>Upcoming active renewals by date.</p></div></div>
@@ -466,8 +483,8 @@ export default function App() {
         </>}
         {activeTab === "Reminders" && <><div className="page-heading"><div><span className="eyebrow">STAY ONE STEP AHEAD</span><h1>Renewal radar</h1><p>Upcoming charges and trial deadlines that deserve your attention.</p></div></div>
           <div className="reminder-window">{([7,14,30] as const).map(days=><button key={days} className={reminderWindow===days?"selected":""} onClick={()=>setReminderWindow(days)}>{days} days</button>)}</div>
-          <div className="reminder-list">{active.filter(s=>daysLeft(s.nextRenewalDate)>=0&&daysLeft(s.nextRenewalDate)<=reminderWindow).map(s=><div className="reminder-row" key={s.id}><div className="reminder-date"><strong>{daysLeft(s.nextRenewalDate)}</strong><small>days</small></div><div className="reminder-info"><strong>{s.name}</strong><span>{s.isTrial?"Free trial ends":"Renews"} · {s.nextRenewalDate.slice(0,10)}</span></div><strong>{money(s.amountCents,s.currency)}</strong></div>)}
-            {!active.some(s=>daysLeft(s.nextRenewalDate)>=0&&daysLeft(s.nextRenewalDate)<=reminderWindow) && <Empty onAdd={()=>setShowForm(true)}/>}</div>
+          <div className="reminder-list">{active.filter(s=>daysLeft(s.nextRenewalDate,user.timeZone)>=0&&daysLeft(s.nextRenewalDate,user.timeZone)<=reminderWindow).map(s=><div className="reminder-row" key={s.id}><div className="reminder-date"><strong>{daysLeft(s.nextRenewalDate,user.timeZone)}</strong><small>days</small></div><div className="reminder-info"><strong>{s.name}</strong><span>{s.isTrial?"Free trial ends":"Renews"} · {s.nextRenewalDate.slice(0,10)}</span></div><strong>{money(s.amountCents,s.currency)}</strong></div>)}
+            {!active.some(s=>daysLeft(s.nextRenewalDate,user.timeZone)>=0&&daysLeft(s.nextRenewalDate,user.timeZone)<=reminderWindow) && <Empty onAdd={()=>setShowForm(true)}/>}</div>
         </>}
         {activeTab === "Activity" && <><div className="page-heading"><div><span className="eyebrow">PAYMENT HISTORY</span><h1>Activity</h1><p>A record of payments you've marked as paid.</p></div><button className="secondary" onClick={()=>void exportPayments()}>Export payments CSV</button></div>
           <div className="panel history-panel">{payments.length ? payments.map(payment=><div className="history-row" key={payment.id}><div className={`history-check ${payment.status==="failed"?"failed":""}`}>{payment.status==="failed"?<X size={16}/>:<Check size={16}/>}</div><div><strong>{payment.subscription?.name ?? "Subscription"} · {payment.status??"paid"}</strong><small>{payment.paidOn.slice(0,10)}{payment.note?` · ${payment.note}`:""}{payment.receipt?.extractedJson?.merchant?` · OCR: ${payment.receipt.extractedJson.merchant}`:""}</small></div><b>{money(payment.paidAmountCents,payment.subscription?.currency ?? user.defaultCurrency)}</b>{payment.receipt?<><button className="secondary receipt-action" title={payment.receipt.extractedJson?.confidence ? `Download ${payment.receipt.fileName} · OCR confidence ${payment.receipt.extractedJson.confidence}%` : `Download ${payment.receipt.fileName}`} onClick={()=>void downloadReceipt(payment)}>Receipt</button><button className="icon-button danger" title="Remove receipt" onClick={()=>void deleteReceipt(payment)}><X size={15}/></button></>:<label className="secondary file-button receipt-action">Attach receipt<input type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" onChange={event=>{void uploadReceipt(payment,event.currentTarget.files?.[0]);event.currentTarget.value="";}}/></label>}<button className="icon-button" title="Edit payment" onClick={()=>setEditingPayment(payment)}><Settings2 size={15}/></button><button className="icon-button danger" title="Delete payment" onClick={()=>void deletePayment(payment)}><Trash2 size={15}/></button></div>) : <div className="empty-small">No payments recorded yet. Use “Mark paid” on a bill to build your history.</div>}</div>
@@ -500,7 +517,7 @@ export default function App() {
         </>}
       </div>
     </main>
-    {showForm && <SubscriptionModal initial={editing} defaultCurrency={user.defaultCurrency} leadDays={user.leadDaysDefault} categories={allCategories} templates={allTemplates} saving={busy==="subscription"} onClose={()=>{setShowForm(false);setEditing(null);}} onSave={saveSubscription}/>}
+    {showForm && <SubscriptionModal initial={editing} defaultCurrency={user.defaultCurrency} leadDays={user.leadDaysDefault} timeZone={user.timeZone ?? "UTC"} categories={allCategories} templates={allTemplates} saving={busy==="subscription"} onClose={()=>{setShowForm(false);setEditing(null);}} onSave={saveSubscription}/>}
     {editingPayment && <PaymentEditModal payment={editingPayment} saving={busy==="payment"} onClose={()=>setEditingPayment(null)} onSave={savePayment}/>}
     {viewingSubscription && <SubscriptionDetails item={viewingSubscription} onClose={()=>setViewingSubscription(null)} onEdit={item=>{setViewingSubscription(null);setEditing(item);setShowForm(true);}}/>}
     {toast && <div className="toast"><Check size={16}/>{toast}</div>}
@@ -509,12 +526,13 @@ export default function App() {
 
 function Stat({icon,label,value,hint}:any){return <div className="stat-card"><div className="stat-top"><span className="stat-icon">{icon}</span><span className="stat-hint">{hint}</span></div><label>{label}</label><strong>{value}</strong></div>}
 function Empty({onAdd}:any){return <div className="empty-state"><div className="empty-illustration"><CreditCard/></div><strong>Nothing on the radar yet</strong><p>Add your first recurring bill to start tracking renewals.</p><button className="secondary" onClick={onAdd}><Plus size={15}/> Add your first bill</button></div>}
-function SubscriptionRow({item,onPaid,onEdit}:any){return <div className="upcoming-row"><div className="service-avatar">{item.name.slice(0,1).toUpperCase()}</div><div className="service-meta"><strong>{item.name}{item.isTrial&&<span className="trial-tag">TRIAL · {daysLeft(item.trialEndsAt||item.nextRenewalDate)}D</span>}</strong><small>{item.category} · {item.billingCycle}</small></div><div className="service-date"><strong>{item.nextRenewalDate.slice(0,10)}</strong><small>{daysLeft(item.nextRenewalDate)} days left</small></div><strong className="service-price">{money(item.amountCents,item.currency)}</strong><button className="icon-button" title="Edit" onClick={()=>onEdit(item)}><Settings2 size={16}/></button></div>}
-function SubscriptionCard({item,selected,busy,onSelect,onPaid,onEdit,onDetails,onDelete,onStatus}:any){const left=daysLeft(item.nextRenewalDate);return <article className="subscription-card"><input className="subscription-select" aria-label={`Select ${item.name}`} type="checkbox" checked={selected} onChange={event=>onSelect(item.id,event.target.checked)}/><div className="service-avatar large">{item.name.slice(0,1).toUpperCase()}</div><div className="subscription-main"><div className="subscription-title"><h3>{item.name}</h3>{item.isTrial&&<span className="trial-tag">FREE TRIAL · {daysLeft(item.trialEndsAt||item.nextRenewalDate)} DAYS LEFT</span>}<span className={`status-pill ${item.status}`}>{item.status}</span>{item.paymentStatus&&<span className={`status-pill payment-${item.paymentStatus}`}>{item.paymentStatus}</span>}{item.priceIncrease&&<span className="status-pill price-increase">↑ {item.priceIncrease.increasePercent}% price</span>}</div><p>{item.category} <span>·</span> {item.billingCycle} billing <span>·</span> Reminder {item.remindDaysBefore} days before</p><div className="subscription-date"><CalendarDays size={14}/> Next {item.isTrial?"trial deadline":"renewal"}: <strong>{item.nextRenewalDate.slice(0,10)}</strong> <span>({left<0?"overdue":`${left} days`})</span></div></div><div className="subscription-price"><strong>{money(item.amountCents,item.currency)}</strong><small>per {item.billingCycle.replace("annual","year").replace("monthly","month").replace("weekly","week").replace("quarterly","quarter")}</small></div><div className="card-actions"><button className="text-button" onClick={()=>onDetails(item)}>Details</button>{item.status==="active"&&<button className="primary small" disabled={busy} onClick={()=>onPaid(item)}><Check size={14}/> {busy?"Recording…":"Mark paid"}</button>}<button className="icon-button" onClick={()=>onEdit(item)} title="Edit"><Settings2 size={17}/></button><button className="icon-button danger" onClick={()=>onDelete(item)} title="Delete"><Trash2 size={16}/></button><select aria-label="Change status" value={item.status} onChange={e=>onStatus(item,e.target.value)}><option value="active">Active</option><option value="paused">Paused</option><option value="canceled">Canceled</option></select></div></article>}
-function SubscriptionModal({initial,defaultCurrency,leadDays,categories,templates:templateOptions,saving,onClose,onSave}:{
+function SubscriptionRow({item,timeZone,onPaid,onEdit}:any){return <div className="upcoming-row"><div className="service-avatar">{item.name.slice(0,1).toUpperCase()}</div><div className="service-meta"><strong>{item.name}{item.isTrial&&<span className="trial-tag">TRIAL · {daysLeft(item.trialEndsAt||item.nextRenewalDate,timeZone)}D</span>}</strong><small>{item.category} · {item.billingCycle}</small></div><div className="service-date"><strong>{item.nextRenewalDate.slice(0,10)}</strong><small>{daysLeft(item.nextRenewalDate,timeZone)} days left</small></div><strong className="service-price">{money(item.amountCents,item.currency)}</strong><button className="icon-button" title="Edit" onClick={()=>onEdit(item)}><Settings2 size={16}/></button></div>}
+function SubscriptionCard({item,timeZone,selected,busy,onSelect,onPaid,onEdit,onDetails,onDelete,onStatus}:any){const left=daysLeft(item.nextRenewalDate,timeZone);return <article className="subscription-card"><input className="subscription-select" aria-label={`Select ${item.name}`} type="checkbox" checked={selected} onChange={event=>onSelect(item.id,event.target.checked)}/><div className="service-avatar large">{item.name.slice(0,1).toUpperCase()}</div><div className="subscription-main"><div className="subscription-title"><h3>{item.name}</h3>{item.isTrial&&<span className="trial-tag">FREE TRIAL · {daysLeft(item.trialEndsAt||item.nextRenewalDate,timeZone)} DAYS LEFT</span>}<span className={`status-pill ${item.status}`}>{item.status}</span>{item.paymentStatus&&<span className={`status-pill payment-${item.paymentStatus}`}>{item.paymentStatus}</span>}{item.priceIncrease&&<span className="status-pill price-increase">↑ {item.priceIncrease.increasePercent}% price</span>}</div><p>{item.category} <span>·</span> {item.billingCycle} billing <span>·</span> Reminder {item.remindDaysBefore} days before</p><div className="subscription-date"><CalendarDays size={14}/> Next {item.isTrial?"trial deadline":"renewal"}: <strong>{item.nextRenewalDate.slice(0,10)}</strong> <span>({left<0?"overdue":`${left} days`})</span></div></div><div className="subscription-price"><strong>{money(item.amountCents,item.currency)}</strong><small>per {item.billingCycle.replace("annual","year").replace("monthly","month").replace("weekly","week").replace("quarterly","quarter")}</small></div><div className="card-actions"><button className="text-button" onClick={()=>onDetails(item)}>Details</button>{item.status==="active"&&<button className="primary small" disabled={busy} onClick={()=>onPaid(item)}><Check size={14}/> {busy?"Recording…":"Mark paid"}</button>}<button className="icon-button" onClick={()=>onEdit(item)} title="Edit"><Settings2 size={17}/></button><button className="icon-button danger" onClick={()=>onDelete(item)} title="Delete"><Trash2 size={16}/></button><select aria-label="Change status" value={item.status} onChange={e=>onStatus(item,e.target.value)}><option value="active">Active</option><option value="paused">Paused</option><option value="canceled">Canceled</option></select></div></article>}
+function SubscriptionModal({initial,defaultCurrency,leadDays,timeZone,categories,templates:templateOptions,saving,onClose,onSave}:{
   initial: Subscription | null;
   defaultCurrency: string;
   leadDays: number;
+  timeZone: string;
   categories: string[];
   templates: Array<{ name: string; category: string; cycle: Cycle; amount: number; currency: string }>;
   saving: boolean;
@@ -529,13 +547,13 @@ function SubscriptionModal({initial,defaultCurrency,leadDays,categories,template
   const [amount,setAmount]=useState(initial?(initial.amountCents/100).toFixed(2):"");
   const [currency,setCurrency]=useState(initial?.currency||defaultCurrency);
   const [category,setCategory]=useState(initial?.category||"other");
-  const [renewal,setRenewal]=useState(initial?.nextRenewalDate?.slice(0,10)||addDays(30));
-  const [trialEnd,setTrialEnd]=useState(initial?.trialEndsAt?.slice(0,10)||addDays(7));
+  const [renewal,setRenewal]=useState(initial?.nextRenewalDate?.slice(0,10)||addDays(30,timeZone));
+  const [trialEnd,setTrialEnd]=useState(initial?.trialEndsAt?.slice(0,10)||addDays(7,timeZone));
   const [remind,setRemind]=useState(String(initial?.remindDaysBefore??leadDays));
   const [notes,setNotes]=useState(initial?.notes??"");
   const [cancellationUrl,setCancellationUrl]=useState(initial?.cancellationUrl??"");
   function applyTemplate(value:string){setTemplate(value);const t=templateOptions.find(option=>option.name===value);if(t){setName(t.name);setCategory(t.category);setCycle(t.cycle);setAmount(String(t.amount));setCurrency(t.currency);}}
-  function toggleTrial(value:boolean){setTrial(value);if(value){setTrialEnd(addDays(7));setRenewal(addDays(7));setRemind("2");}}
+  function toggleTrial(value:boolean){setTrial(value);if(value){setTrialEnd(addDays(7,timeZone));setRenewal(addDays(7,timeZone));setRemind("2");}}
   async function submit(e:React.FormEvent){e.preventDefault();setFormError("");const parsed=Number(amount);const remindDays=Number(remind);if(!name.trim()||name.trim().length>100||!Number.isFinite(parsed)||parsed<0||parsed>1000000){setFormError("Enter a name and an amount between 0 and 1,000,000.");return;}if(!Number.isInteger(remindDays)||remindDays<0||remindDays>60){setFormError("Reminder lead time must be between 0 and 60 days.");return;}if(cancellationUrl){try{new URL(cancellationUrl);}catch{setFormError("Enter a valid cancellation URL.");return;}}if(trial&&trialEnd>renewal){setFormError("Trial end and renewal date must match.");return;}await onSave({name:name.trim(),category,amountCents:Math.round(parsed*100),currency,billingCycle:cycle,isTrial:trial,trialEndsAt:trial?trialEnd:null,nextRenewalDate:trial?trialEnd:renewal,remindDaysBefore:remindDays,status:initial?.status||"active",notes:notes.trim()||null,cancellationUrl:cancellationUrl.trim()||null});}
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><form className="modal" onSubmit={submit}><div className="modal-head"><div><span className="eyebrow">{initial?"UPDATE DETAILS":"QUICK ADD"}</span><h2>{initial?"Edit subscription":"Add a bill or subscription"}</h2></div><button type="button" className="icon-button" onClick={onClose}><X/></button></div>
     {!initial&&<label className="template-select"><Sparkles size={16}/><select value={template} onChange={e=>applyTemplate(e.target.value)}><option value="">Quick-add a popular service…</option>{templateOptions.map(option=><option key={option.name}>{option.name}</option>)}</select></label>}
