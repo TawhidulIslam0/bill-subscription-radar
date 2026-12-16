@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { addCycle, dateInTimeZone, dateOnly, daysBetween } from "../src/utils/dates.js";
 
-const date = (value: string) => dateOnly(value).toISOString().slice(0, 10);
+const date = (value: Date | string) => dateOnly(value).toISOString().slice(0, 10);
 
 test("monthly and quarterly cycles clamp at the target month's final day", () => {
   assert.equal(date(addCycle(dateOnly("2025-01-31"), "monthly")), "2025-02-28");
