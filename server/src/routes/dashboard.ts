@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
-import { todayUtc, daysBetween } from "../utils/dates.js";
+import { dateInTimeZone, daysBetween } from "../utils/dates.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -14,7 +14,7 @@ router.get("/summary", async (req, res, next) => {
     });
     const subscriptions = allSubscriptions.filter(s => s.status === "active");
     const byCurrency: Record<string, { monthlyCents: number; annualCents: number; categories: Record<string, number> }> = {};
-    const today = todayUtc();
+    const today = dateInTimeZone(new Date(), req.timeZone ?? "UTC");
     const dueSoon = subscriptions.filter(s => {
       const d = daysBetween(today, s.nextRenewalDate);
       return d >= 0 && d <= 7;
