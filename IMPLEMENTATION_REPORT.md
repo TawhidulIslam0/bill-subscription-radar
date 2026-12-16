@@ -142,8 +142,8 @@
 116. **Production build** — Verified: client Vite build and server TypeScript build pass after the latest changes.
 117. **Docker configuration** — Docker Compose configuration validates, and server/client Docker images both build successfully. Full Compose runtime migration/startup is not yet run.
 118. **Production database** — Not configured; the checked database is local PostgreSQL.
-119. **Frontend deployment** — Not prepared or deployed.
-120. **Backend deployment** — Not prepared or deployed.
+119. **Frontend deployment** — Not prepared.
+120. **Backend deployment** — Not prepared.
 121. **HTTPS configuration** — Partial: secure-cookie setting exists; HTTPS termination/enforcement is not configured.
 122. **Production SMTP** — External setup required; SMTP credentials/delivery were not verified.
 123. **Production cron** — External setup required; no production scheduler configured.
