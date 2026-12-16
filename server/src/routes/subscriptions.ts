@@ -3,7 +3,7 @@ import { z } from "zod";
 import { basename } from "node:path";
 import { prisma } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
-import { addCycle, dateInTimeZone, dateOnly, daysBetween, todayUtc } from "../utils/dates.js";
+import { addCycle, dateInTimeZone, dateOnly, daysBetween } from "../utils/dates.js";
 import { parseCsv, stringifyCsv } from "../utils/csv.js";
 import { extractReceiptText } from "../services/receipt-ocr.js";
 
@@ -15,7 +15,7 @@ const importRowSchema = z.object({
   name: z.string().trim().min(1).max(100),
   category: z.string().trim().min(1).max(40).default("other"),
   amountCents: z.number().int().min(0).max(100_000_000),
-  currency: z.string().length(3).transform(v => v.toUpperCase()),
+  currency: z.string().regex(/^[a-zA-Z]{3}$/).transform(v => v.toUpperCase()),
   billingCycle: z.enum(["weekly", "monthly", "quarterly", "annual"]),
   isTrial: z.boolean().default(false),
   trialEndsAt: z.string().nullable().optional().refine(value => value == null || isDateOnly(value)),
@@ -26,6 +26,9 @@ const importRowSchema = z.object({
   status: z.enum(["active", "paused", "canceled"]).default("active")
 }).refine(record => !record.isTrial || Boolean(record.trialEndsAt), {
   message: "Trial end date is required for trials.",
+  path: ["trialEndsAt"]
+}).refine(record => !record.isTrial || record.trialEndsAt === record.nextRenewalDate, {
+  message: "Trial end date must match the next renewal date.",
   path: ["trialEndsAt"]
 });
 
@@ -223,7 +226,7 @@ const schema = z.object({
   name: z.string().trim().min(1).max(100),
   category: z.string().trim().min(1).max(40).default("other"),
   amountCents: z.number().int().min(0).max(100_000_000),
-  currency: z.string().length(3).transform(v => v.toUpperCase()),
+  currency: z.string().regex(/^[a-zA-Z]{3}$/).transform(v => v.toUpperCase()),
   billingCycle: z.enum(["weekly", "monthly", "quarterly", "annual"]),
   isTrial: z.boolean().default(false),
   trialEndsAt: z.string().nullable().optional().refine(value => value == null || isDateOnly(value)),
@@ -235,6 +238,9 @@ const schema = z.object({
 });
 const createSchema = schema.refine(record => !record.isTrial || Boolean(record.trialEndsAt), {
   message: "Trial end date is required for trials.",
+  path: ["trialEndsAt"]
+}).refine(record => !record.isTrial || record.trialEndsAt === record.nextRenewalDate, {
+  message: "Trial end date must match the next renewal date.",
   path: ["trialEndsAt"]
 });
 
@@ -508,6 +514,16 @@ router.patch("/:id", async (req, res, next) => {
     if (nextIsTrial && !nextTrialEnd) {
       return res.status(400).json({ error: "Trial end date is required for trials." });
     }
+    const trialDatesChanged = d.isTrial !== undefined || d.trialEndsAt !== undefined || d.nextRenewalDate !== undefined;
+    if (nextIsTrial && trialDatesChanged) {
+      const trialEndDate = d.trialEndsAt !== undefined
+        ? d.trialEndsAt
+        : existing.trialEndsAt ? dateOnly(existing.trialEndsAt).toISOString().slice(0, 10) : null;
+      const renewalDate = d.nextRenewalDate ?? dateOnly(existing.nextRenewalDate).toISOString().slice(0, 10);
+      if (trialEndDate !== renewalDate) {
+        return res.status(400).json({ error: "Trial end date must match the next renewal date." });
+      }
+    }
     if (d.nextRenewalDate) d.nextRenewalDate = dateOnly(d.nextRenewalDate);
     if (d.trialEndsAt !== undefined) d.trialEndsAt = d.trialEndsAt ? dateOnly(d.trialEndsAt) : null;
     const subscription = await prisma.$transaction(async tx => {
@@ -539,14 +555,23 @@ router.delete("/:id", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+const renewalSchema = z.object({
+  paidOn: z.string().refine(isDateOnly, "Use a valid YYYY-MM-DD date.").optional(),
+  paidAmountCents: z.number().int().min(0).max(100_000_000).optional(),
+  note: z.string().max(500).nullable().optional()
+});
+
 router.post("/:id/renew", async (req, res, next) => {
   try {
+    const parsed = renewalSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid renewal details." });
     const subscription = await prisma.subscription.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!subscription) return res.status(404).json({ error: "Subscription not found." });
     if (subscription.status !== "active") return res.status(400).json({ error: "Only active subscriptions can be marked paid." });
-    const paidOn = req.body.paidOn ? dateOnly(req.body.paidOn) : todayUtc();
-    const paidAmountCents = req.body.paidAmountCents ?? subscription.amountCents;
-    if (!Number.isInteger(paidAmountCents) || paidAmountCents < 0) return res.status(400).json({ error: "Invalid payment amount." });
+    const paidOn = parsed.data.paidOn
+      ? dateOnly(parsed.data.paidOn)
+      : dateInTimeZone(new Date(), req.timeZone ?? "UTC");
+    const paidAmountCents = parsed.data.paidAmountCents ?? subscription.amountCents;
     const nextDate = addCycle(subscription.nextRenewalDate, subscription.billingCycle);
     const result = await prisma.$transaction(async tx => {
       const advanced = await tx.subscription.updateMany({
@@ -566,7 +591,7 @@ router.post("/:id/renew", async (req, res, next) => {
           paidAmountCents,
           paidOn,
           status: "paid",
-          note: typeof req.body.note === "string" ? req.body.note.slice(0, 500) : null
+          note: parsed.data.note ?? null
         }
       });
       return { payment };
