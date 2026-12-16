@@ -3,7 +3,7 @@ import { z } from "zod";
 import { basename } from "node:path";
 import { prisma } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
-import { addCycle, dateOnly, daysBetween, todayUtc } from "../utils/dates.js";
+import { addCycle, dateInTimeZone, dateOnly, daysBetween, todayUtc } from "../utils/dates.js";
 import { parseCsv, stringifyCsv } from "../utils/csv.js";
 import { extractReceiptText } from "../services/receipt-ocr.js";
 
@@ -233,6 +233,10 @@ const schema = z.object({
   remindDaysBefore: z.number().int().min(0).max(60),
   status: z.enum(["active", "paused", "canceled"]).default("active")
 });
+const createSchema = schema.refine(record => !record.isTrial || Boolean(record.trialEndsAt), {
+  message: "Trial end date is required for trials.",
+  path: ["trialEndsAt"]
+});
 
 router.post("/bulk", async (req, res, next) => {
   try {
@@ -416,12 +420,14 @@ router.get("/", async (req, res, next) => {
     const status = req.query.status;
     const category = typeof req.query.category === "string" ? req.query.category : undefined;
     const upcomingDays = Number(req.query.upcoming_days ?? 0);
+    const today = dateInTimeZone(new Date(), req.timeZone ?? "UTC");
     const where: any = { userId: req.userId };
     if (["active", "paused", "canceled"].includes(String(status))) where.status = status;
     if (category) where.category = category;
     if (upcomingDays > 0 && Number.isFinite(upcomingDays)) {
-      const end = todayUtc(); end.setUTCDate(end.getUTCDate() + Math.min(upcomingDays, 365));
-      where.nextRenewalDate = { gte: todayUtc(), lte: end };
+      const end = new Date(today);
+      end.setUTCDate(end.getUTCDate() + Math.min(upcomingDays, 365));
+      where.nextRenewalDate = { gte: today, lte: end };
     }
     const subscriptions = await prisma.subscription.findMany({
       where, orderBy: { nextRenewalDate: "asc" },
@@ -430,7 +436,6 @@ router.get("/", async (req, res, next) => {
         priceHistory: { orderBy: { recordedAt: "desc" }, take: 10 }
       }
     });
-    const today = todayUtc();
     res.json({ subscriptions: subscriptions.map(subscription => {
       const currentRenewal = dateOnly(subscription.nextRenewalDate).getTime();
       const currentPayment = subscription.paymentLogs.find(payment =>
@@ -464,7 +469,7 @@ router.get("/", async (req, res, next) => {
 
 router.post("/", async (req, res, next) => {
   try {
-    const parsed = schema.safeParse(req.body);
+    const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
     const d = parsed.data;
     const subscription = await prisma.$transaction(async tx => {
@@ -498,6 +503,11 @@ router.patch("/:id", async (req, res, next) => {
     const existing = await prisma.subscription.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!existing) return res.status(404).json({ error: "Subscription not found." });
     const d: any = { ...parsed.data };
+    const nextIsTrial = d.isTrial ?? existing.isTrial;
+    const nextTrialEnd = d.trialEndsAt !== undefined ? d.trialEndsAt : existing.trialEndsAt;
+    if (nextIsTrial && !nextTrialEnd) {
+      return res.status(400).json({ error: "Trial end date is required for trials." });
+    }
     if (d.nextRenewalDate) d.nextRenewalDate = dateOnly(d.nextRenewalDate);
     if (d.trialEndsAt !== undefined) d.trialEndsAt = d.trialEndsAt ? dateOnly(d.trialEndsAt) : null;
     const subscription = await prisma.$transaction(async tx => {
