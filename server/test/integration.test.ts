@@ -117,6 +117,28 @@ test("register, login, subscriptions, payments, and user isolation", async () =>
   assert.equal(created.response.status, 201);
   const subscriptionId = created.body.subscription.id;
 
+  const trialWithoutEnd = await request("/api/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Trial Without End",
+      amountCents: 0,
+      currency: "USD",
+      billingCycle: "monthly",
+      nextRenewalDate: "2026-12-20",
+      remindDaysBefore: 3,
+      isTrial: true
+    })
+  }, cookieA);
+  assert.equal(trialWithoutEnd.response.status, 400);
+  assert.equal(trialWithoutEnd.body.error, "Trial end date is required for trials.");
+
+  const trialUpdateWithoutEnd = await request(`/api/subscriptions/${subscriptionId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ isTrial: true })
+  }, cookieA);
+  assert.equal(trialUpdateWithoutEnd.response.status, 400);
+  assert.equal(trialUpdateWithoutEnd.body.error, "Trial end date is required for trials.");
+
   const edited = await request(`/api/subscriptions/${subscriptionId}`, {
     method: "PATCH",
     body: JSON.stringify({ name: "Integration Stream Plus", amountCents: 1499 })
