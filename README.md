@@ -259,21 +259,6 @@ docker compose exec -T db psql -U radar -d radar < radar-backup.sql
 - **Atomic Payment Logging:** Marking an invoice paid logs the payment record and advances `next_renewal_date` in a single workflow.
 - **Complete Account Erasure:** Deleting an account permanently purges all associated subscriptions, receipts, notifications, and payment history via Prisma cascading deletes.
 
----
-
-## ✅ Production Checklist
-
-- [ ] Deploy behind HTTPS and set `COOKIE_SECURE=true`
-- [ ] Generate strong, unique 32+ character secrets for `JWT_SECRET` and `CRON_SECRET`
-- [ ] Set `CLIENT_ORIGIN` to your exact deployed frontend URL and restrict CORS
-- [ ] Configure production SMTP credentials and verify live email delivery
-- [ ] Schedule a monitored daily cron job against `/api/internal/run-reminders`
-- [ ] Automate PostgreSQL backups, retention policies, and restore drills
-- [ ] Enable centralized logging, uptime alerts, and application monitoring
-- [ ] Configure distributed rate limiting and a managed queue if scaling across multiple API instances
-- [ ] Review and customize the draft [Privacy Policy](./PRIVACY_POLICY.md) and [Terms of Service](./TERMS_OF_SERVICE.md) before public launch
-
----
 
 ## 📋 Implementation Status
 
