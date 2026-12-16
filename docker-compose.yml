@@ -19,25 +19,48 @@ services:
   server:
     build: ./server
     env_file: ./server/.env
+    environment:
+      DATABASE_URL: postgresql://radar:radar_dev_password@db:5432/radar?schema=public
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "4000:4000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   reminder-scheduler:
-    image: curlimages/curl:8.17.1
+    image: curlimages/curl:8.24.0
     env_file: ./server/.env
     depends_on:
-      - server
+      server:
+        condition: service_healthy
     restart: unless-stopped
     command:
       - /bin/sh
       - -c
-      - 'while true; do curl --fail --silent --show-error -X POST "http://server:4000/api/internal/run-reminders" -H "x-cron-secret: $$CRON_SECRET" || true; sleep 86400; done'
+      - |
+        while true; do
+          if curl --fail --silent --show-error -X POST "http://server:4000/api/internal/run-reminders" -H "x-cron-secret: $$CRON_SECRET"; then
+            sleep 86400
+          else
+            echo "Reminder run failed; retrying in 60 seconds." >&2
+            sleep 60
+          fi
+        done
 
   client:
     build: ./client
+    environment:
+      API_PROXY_TARGET: http://server:4000
     depends_on:
       - server
     ports:
