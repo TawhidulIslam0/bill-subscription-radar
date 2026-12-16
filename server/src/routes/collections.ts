@@ -67,7 +67,7 @@ const templateSchema = z.object({
   name: z.string().trim().min(1).max(100),
   category: z.string().trim().min(1).max(40).default("other"),
   amountCents: z.number().int().min(0).max(100_000_000),
-  currency: z.string().length(3).transform(value => value.toUpperCase()),
+  currency: z.string().regex(/^[a-zA-Z]{3}$/).transform(value => value.toUpperCase()),
   billingCycle: z.enum(["weekly", "monthly", "quarterly", "annual"]),
   isTrial: z.boolean().default(false),
   remindDaysBefore: z.number().int().min(0).max(60).default(3)
